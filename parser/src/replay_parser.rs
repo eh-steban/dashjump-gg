@@ -1,23 +1,34 @@
-use core::panic;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::BufReader;
 use serde::Serialize;
 
-use anyhow::{Result};
+use anyhow::Result;
 use haste::demofile::DemoFile;
+
+/// Thin error wrapper for the Visitor boundary.
+/// Internal helpers use anyhow::Result; the From impls let `?` convert automatically.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct ParseError(#[from] anyhow::Error);
+
+impl From<prost::DecodeError> for ParseError {
+    fn from(e: prost::DecodeError) -> Self {
+        ParseError(anyhow::Error::from(e))
+    }
+}
+
 use haste::demostream::CmdHeader;
 use haste::fxhash;
 use haste::entities::{self, ehandle_to_index, DeltaHeader, Entity, EntityContainer, fkey_from_path, deadlock_coord_from_cell};
 use haste::parser::{Context, Parser, Visitor};
-use haste::stringtables::StringTable;
 use haste::valveprotos::deadlock::{
     CitadelUserMessageIds,
     CCitadelUserMessageDamage,
     CCitadelUserMsgPostMatchDetails,
-    CMsgMatchMetaDataContents,
+    CMsgMatchMetaDataContentsPatched,
 };
-use haste::valveprotos::prost::Message;
+use prost::Message;
 
 //const DEADLOCK_PLAYERPAWN_ENTITY: u64 = fxhash::hash_bytes(b"CCitadelPlayerPawn");
 
@@ -240,7 +251,7 @@ impl BossTracker {
 #[derive(Default, Debug, Serialize)]
 struct DamageRecord {
     damage: i32,
-    pre_damage: i32,
+    pre_damage: f32,
     r#type: i32,
     citadel_type: i32,
     // origin: Option<Vector4>,
@@ -248,7 +259,7 @@ struct DamageRecord {
     entindex_inflictor: i32,
     // entindex_attacker: i32,
     entindex_ability: i32,
-    damage_absorbed: i32,
+    damage_absorbed: f32,
     victim_health_max: i32,
     victim_health_new: i32,
     flags: u64,
@@ -335,39 +346,6 @@ fn get_steam_id32(entity: &Entity) -> Option<u32> {
     return Some(steamid64_to_accountid(steamid64));
 }
 
-// NOTE: Unsure if this works as intended. Might need some adjustments.
-fn print_entity_name(entities: &EntityContainer) {
-    for (_index, entity) in entities.iter() {
-        let serializer_name = &entity.serializer().serializer_name.str;
-        println!("Entity index={} name={}", entity.index(), serializer_name);
-    }
-}
-
-fn print_citadel_player_controller_index(entities: &EntityContainer) {
-    for (_index, entity) in entities.iter() {
-        let serializer_name = &entity.serializer().serializer_name.str;
-        if serializer_name.as_ref() == "CCitadelPlayerController" {
-            println!("Found CCitadelPlayerController at index: {}", entity.index());
-            if let Some(steamid64) = entity.get_value::<u64>(&STEAM_ID_KEY) {
-                println!("  m_steamID: {}", steamid64);
-            } else {
-                println!("  m_steamID: <not found>");
-            }
-        }
-    }
-}
-
-fn get_steamid_from_pawn(pawn: &Entity, entities: &EntityContainer) -> Option<u64> {
-    let controller_handle: u32 = pawn.get_value(&CONTROLLER_HANDLE_KEY)?;
-    let controller_index = ehandle_to_index(controller_handle);
-
-    // Get the controller entity
-    let player_controller = entities.get(&controller_index)?;
-
-    // Get the steamID from the controller
-    player_controller.get_value::<u64>(&STEAM_ID_KEY)
-}
-
 fn get_entity_coord(entity: &Entity, cell_key: &u64, vec_key: &u64) -> f32 {
     let cell: u16 = entity.get_value(cell_key).unwrap();
     let vec: f32 = entity.get_value(vec_key).unwrap();
@@ -407,7 +385,7 @@ impl MyVisitor {
     }
 
     fn check_and_update_lane_lock(&mut self, entity: &Entity) -> Result<()> {
-        if entity.serializer().serializer_name.str.as_ref() != "CCitadelPlayerController" {
+        if !entity.serializer_name_heq(CCITADELPLAYERCONTROLLER_ENTITY) {
             return Ok(());
         }
 
@@ -540,7 +518,7 @@ impl MyVisitor {
                 CNPC_SHIELDEDSENTRY_ENTITY => 31, // "<CNPC_ShieldedSentry>".to_string(),
                 CWORLD_ENTITY => 32, // "<CWorld>".to_string(),
                 CCITADELPLAYERCONTROLLER_ENTITY => 33, // "<CCitadelPlayerController>".to_string(),
-                _ => panic!("Unknown entity - Name: {}, Hash: {}", serializer_entity_name.str, serializer_entity_name.hash),
+                _ => panic!("Unknown entity - Hash: {}", serializer_entity_name.hash),
             }
         }
     }
@@ -583,10 +561,12 @@ impl MyVisitor {
 }
 
 impl Visitor for &mut MyVisitor {
-    fn on_tick_end(
+    type Error = ParseError;
+
+    async fn on_tick_end(
         &mut self,
         ctx: &Context
-    ) -> Result<()> {
+    ) -> Result<(), ParseError> {
         // println!("on_tick_end \t\t new: {:?} \t interval: {:?}  \t time?: {:?}", ctx.tick(), ctx.tick_interval(), ctx.tick() as f32 * ctx.tick_interval());
 
         let next_window = (((1 + ctx.tick()) as f32) * ctx.tick_interval()).round() as u32;
@@ -628,12 +608,12 @@ impl Visitor for &mut MyVisitor {
         Ok(())
     }
 
-    fn on_entity(
+    async fn on_entity(
         &mut self,
         ctx: &Context,
         delta_header: DeltaHeader,
         entity: &Entity
-    ) -> Result<()> {
+    ) -> Result<(), ParseError> {
         // println!("on_entity \t\t prev: {:?} \t new: {:?}", delta_header, entity);
 
         // TODO: This looks like it's checked on *every* entity event.
@@ -667,23 +647,23 @@ impl Visitor for &mut MyVisitor {
         Ok(())
     }
 
-    fn on_cmd(
+    async fn on_cmd(
         &mut self,
         ctx: &Context,
         cmd_header: &CmdHeader,
         data: &[u8]
-    ) -> Result<()> {
+    ) -> Result<(), ParseError> {
         // println!("on_cmd \t\t  {:?} \t  {:?}", cmd_header, data);
 
         Ok(())
     }
 
-    fn on_packet(
+    async fn on_packet(
         &mut self,
         ctx: &Context,
         packet_type: u32,
         data: &[u8]
-    ) -> Result<()> {
+    ) -> Result<(), ParseError> {
         if packet_type == CitadelUserMessageIds::KEUserMsgDamage as u32 {
             let msg = CCitadelUserMessageDamage::decode(data)?;
 
@@ -752,7 +732,7 @@ impl Visitor for &mut MyVisitor {
                     // panic!("Debug panic to inspect state");
                     if let Err(error) = self.push_damage_record(ctx, attacker.unwrap(), victim.unwrap(), record) {
                         println!("Failed to push damage record: {:?}", error);
-                        return Err(error);
+                        return Err(error.into());
                     };
                 // }
             //}
@@ -763,7 +743,7 @@ impl Visitor for &mut MyVisitor {
             if let Some(bytes) = details_msg.match_details {
                 // This blob is a CMsgMatchMetaDataContents message.
                 let mut cursor = std::io::Cursor::new(bytes);
-                if let Ok(meta) = CMsgMatchMetaDataContents::decode(&mut cursor) {
+                if let Ok(meta) = CMsgMatchMetaDataContentsPatched::decode(&mut cursor) {
                     if let Some(match_info) = meta.match_info {
                         if let Some(damage_matrix) = match_info.damage_matrix {
                             // Minimal sanity log so we know we can access it.
@@ -782,95 +762,13 @@ impl Visitor for &mut MyVisitor {
     }
 }
 
-pub fn parse_replay(replay_full_path: &str) -> Result<serde_json::Value> {
+pub async fn parse_replay(replay_full_path: &str) -> Result<serde_json::Value> {
     let file = File::open(replay_full_path)?;
     let buf_reader = BufReader::new(file);
     let demo_file = DemoFile::start_reading(buf_reader)?;
     let mut visitor = MyVisitor::default();
     let mut parser = Parser::from_stream_with_visitor(demo_file, &mut visitor)?;
-    parser.run_to_end()?;
+    parser.run_to_end().await?;
     Ok(visitor.get_match_data_json())
 }
 
-pub fn debug_print_stuff(msg: CCitadelUserMessageDamage, ctx: &Context, attacker: Option<&Entity>, victim: Option<&Entity>, inflictor: Option<&Entity>, ability: Option<&Entity>, record: &DamageRecord) {
-    if let Some(vic) = victim {
-        let att_class = msg.attacker_class() as i32;
-        let vic_class = msg.victim_class() as i32;
-        println!("victim.serializer().serializer_name.str = {}", victim.unwrap().serializer().serializer_name.str);
-        println!("attacker.serializer().serializer_name.str = {}", attacker.unwrap().serializer().serializer_name.str);
-        println!("attacker index={} class={} victim index={} class={}", msg.entindex_attacker(), att_class, msg.entindex_victim(), vic_class);
-
-        let att_class_thing = unsafe { ctx.entity_classes().unwrap().by_id_unckecked(att_class) };
-        // let att_class_serializer_thing = attacker.unwrap().serializer_name_heq(att_class_thing.network_name_hash);
-        let att_class_serializer_thing = attacker.unwrap().serializer_name_heq(CNPC_TROOPER_ENTITY);
-        let vic_class_thing = unsafe { ctx.entity_classes().unwrap().by_id_unckecked(vic_class) };
-        let vic_class_serializer_thing = victim.unwrap().serializer_name_heq(vic_class_thing.network_name_hash);
-        // let value = attacker.iter().find(|e| e.serializer_name.hash == att_class_thing.network_name_hash);
-        // println!("attacker.iter().find(att_class_serializer_thing): {:#?}", value);
-
-        // Unwrap first
-        if let Some(att) = attacker {
-            let matches = att.serializer().serializer_name.hash == att_class_thing.network_name_hash;
-            println!("attacker class hash matches? {}", matches);
-        } else {
-            println!("no attacker entity");
-        }
-
-        // Or stay in Option-land
-        let matches = attacker
-            .map(|att| att.serializer().serializer_name.hash == att_class_thing.network_name_hash)
-            .unwrap_or(false);
-        println!("attacker class hash matches? {}", matches);
-
-        let sers = ctx.serializers().unwrap();
-        if let Some(s) = sers.by_name_hash(att_class_thing.network_name_hash) {
-            // println!("serialized class values: {:#?}", sers.values());
-            println!("class name = {}", s.serializer_name.str);
-        }
-        if let Some(s) = sers.by_name_hash(vic_class_thing.network_name_hash) {
-            // println!("serialized class values: {:#?}", sers.values());
-            println!("class name = {}", s.serializer_name.str);
-        }
-
-        println!("class_serializer_thing: {:#?}", att_class_serializer_thing);
-        println!("entity_class stuff: {:#?}", att_class_thing.network_name_hash);
-
-        let att_ent_serializer = attacker.unwrap().serializer();
-        let vic_ent_serializer = victim.unwrap().serializer();
-        let att_ent_serializer_name = &att_ent_serializer.serializer_name;
-        let vic_ent_serializer_name = &vic_ent_serializer.serializer_name;
-        let att_ent_serializer_symbol = &att_ent_serializer.serializer_name.hash;
-        let vic_ent_serializer_symbol = &vic_ent_serializer.serializer_name.hash;
-
-        println!("att_ent_serializer_name: {:#?}", att_ent_serializer_name);
-        println!("vic_ent_serializer_name: {:#?}", vic_ent_serializer_name);
-        println!("att_ent_serializer_symbol: {:#?}", att_ent_serializer_symbol);
-        println!("vic_ent_serializer_symbol: {:#?}", vic_ent_serializer_symbol);
-
-        let ability_id  = msg.ability_id();
-        panic!("*****Debug panic******");
-    }
-    println!("damage record: {:?}", record);
-    println!("inflictor stuff: {:?}", inflictor.unwrap().serializer().serializer_name.str);
-    if ability.is_some() {
-        println!("ability stuff: {:?}", ability.unwrap().serializer().serializer_name.str);
-    }
-    println!("attacker stuff: {:?}", attacker.unwrap().serializer().serializer_name.str);
-    println!("victim stuff: {:?}", victim.unwrap().serializer().serializer_name.str);
-
-    // Do NOT use ability_id as a class index; it's an opaque id and may be 0 or large.
-    // If you want readable names for attacker/victim classes, resolve those ids via entity_classes:
-    if let Some(ec) = ctx.entity_classes() {
-        let serializers = ctx.serializers().unwrap();
-        for (label, class_id) in [("attacker_class", msg.attacker_class()), ("victim_class", msg.victim_class())] {
-            let idx = class_id as usize;
-            if idx < ec.classes && idx <= i32::MAX as usize {
-                let class_info = unsafe { ec.by_id_unckecked(class_id as i32) };
-                if let Some(s) = serializers.by_name_hash(class_info.network_name_hash) {
-                    println!("{} => {}", label, s.serializer_name.str);
-                }
-            }
-        }
-    }
-
-}
