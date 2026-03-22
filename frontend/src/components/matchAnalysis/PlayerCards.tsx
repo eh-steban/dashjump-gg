@@ -136,6 +136,10 @@ const PlayerCards: React.FC<PlayerCardsProps> = ({
                     <strong>Current Region:</strong> {regionLabels.join(', ')}
                   </div>
                   <div>
+                    <strong>Deduced Lane:</strong>{' '}
+                    {playerPosition.deduced_lane}
+                  </div>
+                  <div>
                     <strong>Lane Pressure:</strong>{' '}
                     {pressureEntries.length === 0 ?
                       <span className='text-gray-400'>—</span>

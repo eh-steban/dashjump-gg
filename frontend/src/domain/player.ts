@@ -55,6 +55,7 @@ export interface PlayerPosition {
   y: number;
   z: number;
   is_npc: boolean;
+  deduced_lane: number;
 }
 
 // Scaled coordinates for minimap rendering

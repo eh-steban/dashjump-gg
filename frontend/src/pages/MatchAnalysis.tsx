@@ -154,6 +154,7 @@ const MatchAnalysis = () => {
         y: pos.y,
         z: pos.z,
         is_npc: pos.is_npc,
+        deduced_lane: pos.deduced_lane,
         left,
         top,
       };

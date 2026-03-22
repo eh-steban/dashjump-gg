@@ -77,6 +77,9 @@ pub const LANE_SWAP_LOCKED_KEY: u64 = fkey_from_path(&["m_bLaneSwapLocked"]);
 pub const HERO_ID_KEY: u64 = fkey_from_path(&["m_PlayerDataGlobal", "m_nHeroID"]);
 pub const LOBBY_PLAYER_SLOT_KEY: u64 = fkey_from_path(&["m_unLobbyPlayerSlot"]);
 
+// CCitadelPlayerPawn fields
+pub const DEDUCED_LANE_KEY: u64 = fkey_from_path(&["m_nDeducedLane"]);
+
 // NPC fields
 pub const NPC_LANE_KEY: u64 = fkey_from_path(&["m_iLane"]);
 pub const NPC_STATE_KEY: u64 = fkey_from_path(&["m_NPCState"]);

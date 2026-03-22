@@ -67,6 +67,7 @@ class PlayerPosition(SQLModel):
     y: float
     z: float
     is_npc: bool
+    deduced_lane: int = 0
 
 
 PositionWindow = list[PlayerPosition]

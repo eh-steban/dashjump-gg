@@ -21,4 +21,5 @@ pub struct PlayerPosition {
     pub y: f32,
     pub z: f32,
     pub is_npc: bool,
+    pub deduced_lane: i32,
 }

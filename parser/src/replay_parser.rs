@@ -320,12 +320,19 @@ impl Visitor for &mut MyVisitor {
                     player_positions_for_creeps.push((custom_id as i32, position[0], position[1]));
                 }
 
+                let deduced_lane: i32 = if !is_npc {
+                    entity.get_value::<i8>(&DEDUCED_LANE_KEY).map(i32::from).unwrap_or(0)
+                } else {
+                    0
+                };
+
                 self.positions_window.push(PlayerPosition {
                     custom_id: custom_id.to_string(),
                     x: position[0],
                     y: position[1],
                     z: position[2],
                     is_npc,
+                    deduced_lane,
                 });
             }
 
