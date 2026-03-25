@@ -4,13 +4,22 @@ Computes per-wave, per-second pressure based on alive creep positions relative
 to the nearest alive enemy lane objective (lane-assigned, not proximity-based).
 
 Formula per second:
-  centroid      = mean position of alive creeps in wave
-  target        = nearest alive enemy objective (Guardian → Walker → ... → Patron)
-  own_frontline = nearest alive own objective (same priority ordering, own team)
-  lane_length   = euclidean(own_frontline, target)  -- dynamic; shrinks as objectives die
-  dist          = euclidean(centroid, target)
-  raw_pressure  = clamp(1.0 - dist / lane_length, 0.0, 1.0)
-  pressure      = raw_pressure * (alive_creep_count * 0.25)
+  centroid        = mean position of alive creeps in wave
+  target          = nearest alive enemy objective (Guardian -> Walker -> ... -> Patron)
+  own_frontline   = nearest alive own objective (same priority ordering, own team)
+  lane_length     = euclidean(own_frontline, target)  -- expands as objectives die (surviving objectives are further apart)
+  dist            = euclidean(centroid, target)
+  raw_pressure    = clamp(1.0 - dist / lane_length, 0.0, 1.0)
+
+  Phase-normalized channels (Options A + D):
+    creep_term      = clamp(creep_count / phase.expected_creeps, 0.0, 1.0)
+    player_term     = clamp(players_in_lane / phase.expected_players, 0.0, 1.0)
+    creep_pressure  = raw_pressure * phase.creep_channel_weight * creep_term
+    player_pressure = raw_pressure * phase.player_channel_weight * player_term
+    pressure        = creep_pressure + player_pressure  (max = raw_pressure <= 1.0)
+
+  Phase constants and tuning values live in app.domain.match_phase. The phase
+  classifier is resolved from match_duration at transform time and injected here.
 
 Ghost creep filtering note:
   The parser's CreepTracker already suppresses dead and ghost entities at the snapshot
@@ -21,11 +30,13 @@ Ghost creep filtering note:
 """
 
 import math
-from typing import Optional
+from typing import Callable, Optional
 
 from app.domain.boss import BossData, BossSnapshot
 from app.domain.creep import LaneCreepData, CreepSnapshot
+from app.domain.match_phase import PhaseConfig
 from app.domain.lane_pressure import LanePressureData, LanePressureSnapshot
+from app.domain.player import PlayerData, Positions
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -68,12 +79,19 @@ class LanePressureCalculator:
     def process_creep_waves(
         lane_creep_data: LaneCreepData,
         boss_data: BossData,
+        positions: Positions,
+        players_data: list[PlayerData],
+        phase_classifier: Callable[[int], PhaseConfig],
     ) -> LanePressureData:
         """Process all waves and calculate lane pressure per second.
 
         Args:
             lane_creep_data: Per-creep timeline data from parser.
             boss_data: Boss snapshot and health timeline data.
+            positions: Per-second player position windows (0-indexed from match start).
+            players_data: Player metadata used to resolve custom_id -> team.
+            phase_classifier: Maps a match-relative second to its PhaseConfig.
+                              Build with match_phase.build_phase_classifier(match_duration).
 
         Returns:
             LanePressureData keyed by wave_id.
@@ -84,6 +102,9 @@ class LanePressureCalculator:
 
         # Build objective lookup: (lane, team) -> sorted list of BossSnapshots by priority
         objective_map = LanePressureCalculator._build_objective_map(boss_data)
+
+        # Pre-build player-in-lane counts: {second: {(team, lane): count}}
+        player_counts = LanePressureCalculator._build_player_counts(positions, players_data)
 
         pressure_timeline: dict[str, list[Optional[LanePressureSnapshot]]] = {}
 
@@ -131,7 +152,14 @@ class LanePressureCalculator:
                 dist = _euclidean(centroid_x, centroid_y, target.x, target.y)
                 raw_pressure = _clamp(1.0 - dist / lane_length, 0.0, 1.0)
 
-                pressure = raw_pressure * (len(alive_creeps) * 0.25)
+                players_in_lane = player_counts.get(second, {}).get((team, lane), 0)
+
+                phase_config = phase_classifier(second)
+                creep_term = _clamp(len(alive_creeps) / phase_config.expected_creeps, 0.0, 1.0)
+                player_term = _clamp(players_in_lane / phase_config.expected_players, 0.0, 1.0)
+                creep_pressure = raw_pressure * phase_config.creep_channel_weight * creep_term
+                player_pressure = raw_pressure * phase_config.player_channel_weight * player_term
+                pressure = creep_pressure + player_pressure
 
                 attributed_players: list[int] = []
                 seen: set[int] = set()
@@ -148,6 +176,9 @@ class LanePressureCalculator:
                         wave_id=wave_id,
                         creep_count=len(alive_creeps),
                         attributed_players=attributed_players,
+                        match_phase=phase_config.phase.value,
+                        creep_pressure=creep_pressure,
+                        player_pressure=player_pressure,
                     )
                 )
 
@@ -182,6 +213,30 @@ class LanePressureCalculator:
             )
 
         return objective_map
+
+    @staticmethod
+    def _build_player_counts(
+        positions: Positions,
+        players_data: list[PlayerData],
+    ) -> dict[int, dict[tuple[int, int], int]]:
+        """Pre-build per-second (team, lane) -> player count lookup.
+
+        Only counts human players with an active lane assignment (deduced_lane != 0).
+        Players in base or jungle (deduced_lane == 0) are excluded.
+        """
+        custom_id_to_team: dict[str, int] = {p.custom_id: p.team for p in players_data}
+        counts: dict[int, dict[tuple[int, int], int]] = {}
+        for second, window in enumerate(positions):
+            for pos in window:
+                if pos.is_npc or pos.deduced_lane == 0:
+                    continue
+                team = custom_id_to_team.get(pos.custom_id)
+                if team is None:
+                    continue
+                key = (team, pos.deduced_lane)
+                second_counts = counts.setdefault(second, {})
+                second_counts[key] = second_counts.get(key, 0) + 1
+        return counts
 
     @staticmethod
     def _wave_timeline_length(wave_id: str, lane_creep_data: LaneCreepData) -> int:

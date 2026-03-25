@@ -1,3 +1,4 @@
+from app.domain.match_phase import build_phase_classifier
 from app.domain.match_analysis import ParsedMatchResponse, TransformedMatchData
 from app.services.lane_pressure_service import LanePressureCalculator
 from app.services.players_data_service import PlayersDataService
@@ -26,10 +27,17 @@ class MatchDataService:
         Returns:
             Complete TransformedMatchData ready for storage and API response
         """
+        # Build phase classifier from known match duration (resolved before calling service)
+        match_duration = parsed_match.total_match_time_s - parsed_match.match_start_time_s
+        phase_classifier = build_phase_classifier(match_duration)
+
         # Derive lane pressure from per-creep data and boss objectives
         lane_pressure = LanePressureCalculator.process_creep_waves(
             parsed_match.lane_creep_data,
             parsed_match.bosses,
+            parsed_match.positions,
+            parsed_match.players_data,
+            phase_classifier,
         )
 
         # Aggregate per-player position and damage data
