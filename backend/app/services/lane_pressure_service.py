@@ -57,6 +57,11 @@ _BOSS_PRIORITY: dict[int, int] = {
 # team 2's enemy is team 3, and team 3's enemy is team 2
 _ENEMY_TEAM: dict[int, int] = {2: 3, 3: 2}
 
+# Debug window -- set to a match-relative second to log 10 seconds of per-second pressure detail.
+# Set to None to disable. Example: 1660 to inspect seconds 1660-1669.
+_DEBUG_PRESSURE_WINDOW_START_S: int | None = None
+_DEBUG_PRESSURE_WINDOW_LEN = 10
+
 
 def _euclidean(x1: float, y1: float, x2: float, y2: float) -> float:
     dx = x1 - x2
@@ -143,12 +148,22 @@ class LanePressureCalculator:
 
                 # Dynamic lane_length: distance between own frontline and enemy frontline at this second
                 target = LanePressureCalculator._current_target(
-                    enemy_objectives, boss_data, second
+                    enemy_objectives, boss_data, second, wave_id
                 )
                 own_frontline = LanePressureCalculator._own_frontline_objective(
-                    own_objectives, boss_data, second
+                    own_objectives, boss_data, second, wave_id
                 )
                 lane_length = _euclidean(own_frontline.x, own_frontline.y, target.x, target.y)
+
+                if lane_length == 0.0:
+                    logger.warning(
+                        "%s s=%d: lane_length=0 -- own_frontline entity=%d and target entity=%d"
+                        " share the same position; skipping second",
+                        wave_id, second, own_frontline.entity_index, target.entity_index,
+                    )
+                    snapshots.append(None)
+                    continue
+
                 dist = _euclidean(centroid_x, centroid_y, target.x, target.y)
                 raw_pressure = _clamp(1.0 - dist / lane_length, 0.0, 1.0)
 
@@ -160,6 +175,20 @@ class LanePressureCalculator:
                 creep_pressure = raw_pressure * phase_config.creep_channel_weight * creep_term
                 player_pressure = raw_pressure * phase_config.player_channel_weight * player_term
                 pressure = creep_pressure + player_pressure
+
+                if (
+                    _DEBUG_PRESSURE_WINDOW_START_S is not None
+                    and _DEBUG_PRESSURE_WINDOW_START_S <= second
+                    < _DEBUG_PRESSURE_WINDOW_START_S + _DEBUG_PRESSURE_WINDOW_LEN
+                ):
+                    logger.debug(
+                        "%s s=%d phase=%s raw=%.2f "
+                        "creep=%.2f(%d/%d) player=%.2f(%d/%d) -> %.2f",
+                        wave_id, second, phase_config.phase.value, raw_pressure,
+                        creep_term, len(alive_creeps), phase_config.expected_creeps,
+                        player_term, players_in_lane, phase_config.expected_players,
+                        pressure,
+                    )
 
                 attributed_players: list[int] = []
                 seen: set[int] = set()
@@ -300,27 +329,31 @@ class LanePressureCalculator:
         enemy_objectives: list[BossSnapshot],
         boss_data: BossData,
         second: int,
+        wave_id: str,
     ) -> BossSnapshot:
         """Find the lowest-priority enemy objective that is alive at the given second.
 
-        Uses health_timeline to determine whether a boss is alive.
+        Liveness check (both must pass to treat a boss as dead):
+        - death_time_s: authoritative -- set by the parser at the deletion tick
+        - health_timeline: belt-and-suspenders -- health=0 carried forward after death
         health_timeline is a list of dicts keyed by str(entity_index).
         """
-        if second >= len(boss_data.health_timeline):
-            # Past the end of recorded data — treat first objective as alive
-            return enemy_objectives[0]
-
-        health_window = boss_data.health_timeline[second]
+        health_window = boss_data.health_timeline[second] if second < len(boss_data.health_timeline) else {}
 
         for boss in enemy_objectives:  # Already sorted by priority
+            if boss.death_time_s is not None and second >= boss.death_time_s:
+                continue  # Confirmed dead via authoritative death timestamp
             key = str(boss.entity_index)
             health = health_window.get(key)
             if health is None or health > 0:
-                # Either health not recorded (treat as alive) or explicitly > 0
                 return boss
 
-        # All objectives have recorded health == 0; game should be over at this point.
-        # Return the patron as a safe fallback.
+        # All objectives confirmed dead; game should be over at this point.
+        logger.warning(
+            "%s s=%d: all enemy objectives confirmed dead -- falling back to patron entity=%d;"
+            " pressure will be 0 if creeps are still active",
+            wave_id, second, enemy_objectives[-1].entity_index,
+        )
         return enemy_objectives[-1]
 
     @staticmethod
@@ -328,22 +361,28 @@ class LanePressureCalculator:
         own_objectives: list[BossSnapshot],
         boss_data: BossData,
         second: int,
+        wave_id: str,
     ) -> BossSnapshot:
         """Find the lowest-priority own objective still alive at this second.
 
         This is the 'own frontline' -- the nearest own objective to neutral ground.
         Used as the near endpoint when computing dynamic lane_length per second.
-        """
-        if second >= len(boss_data.health_timeline):
-            return own_objectives[0]
 
-        health_window = boss_data.health_timeline[second]
+        Liveness check mirrors _current_target: death_time_s first, health_timeline second.
+        """
+        health_window = boss_data.health_timeline[second] if second < len(boss_data.health_timeline) else {}
 
         for boss in own_objectives:  # Already sorted by priority
+            if boss.death_time_s is not None and second >= boss.death_time_s:
+                continue  # Confirmed dead via authoritative death timestamp
             key = str(boss.entity_index)
             health = health_window.get(key)
             if health is None or health > 0:
                 return boss
 
-        # All own objectives have recorded health == 0; game should be over.
+        # All own objectives confirmed dead; game should be over.
+        logger.warning(
+            "%s s=%d: all own objectives confirmed dead -- falling back to patron entity=%d",
+            wave_id, second, own_objectives[-1].entity_index,
+        )
         return own_objectives[-1]

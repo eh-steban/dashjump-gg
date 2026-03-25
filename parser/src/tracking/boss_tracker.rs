@@ -114,6 +114,12 @@ impl BossTracker {
             boss.death_time_s = Some(current_time_s);
             boss.life_state_on_delete = entity.get_value::<i32>(&self.life_state_key);
         }
+        // Record health=0 at death so the carry-forward in build_health_window
+        // propagates 0 for all subsequent seconds instead of the last non-zero value.
+        self.health_samples
+            .entry(entity_index)
+            .or_insert_with(Vec::new)
+            .push((current_time_s, 0));
     }
 
     /// Record boss damage event for health tracking
