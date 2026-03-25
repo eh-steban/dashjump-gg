@@ -71,6 +71,7 @@ Breaking changes MUST be indicated in one of two ways:
 - Body bullets SHOULD convey impact, not mechanics — three to four bullets is enough
 - MUST NOT append `Co-Authored-By` or any attribution lines
 - SHOULD NOT include implementation details — describe *what* changed and *why*, not *how*
+- MUST stop and present the work for user review before staging or committing -- do not `git add` or `git commit` without explicit user approval
 
 ---
 

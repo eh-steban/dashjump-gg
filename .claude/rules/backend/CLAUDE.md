@@ -84,30 +84,20 @@ backend/
 ## Commands
 
 ```bash
-# Run locally (from repo root)
+# Start backend
 docker-compose up backend
 
-# Run tests
-cd backend
-pytest
-
-# Run with coverage
-pytest --cov=app --cov-report=term-missing
-
-# From repo root (without local Python toolchain)
-docker-compose run --rm dashjump-backend pytest
-docker-compose run --rm dashjump-backend pytest --cov=app --cov-report=term-missing
+# Run tests (worktree -- preferred; backend must be running via scripts/wt start)
+docker compose --project-directory /home/lifted/Code/dashjump-gg-<name> exec dashjump-backend pytest tests/
+docker compose --project-directory /home/lifted/Code/dashjump-gg-<name> exec dashjump-backend pytest tests/ --cov=app --cov-report=term-missing
 
 # Linting
 ruff check app/
 ruff format app/
 
-# Type checking
-mypy app/
-
-# Database migrations
-alembic upgrade head
-alembic revision --autogenerate -m "description"
+# Database migrations (worktree)
+docker compose --project-directory /home/lifted/Code/dashjump-gg-<name> exec dashjump-backend alembic upgrade head
+docker compose --project-directory /home/lifted/Code/dashjump-gg-<name> exec dashjump-backend alembic revision --autogenerate -m "description"
 ```
 
 ## Data Flow
