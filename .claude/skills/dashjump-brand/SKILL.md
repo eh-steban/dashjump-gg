@@ -5,7 +5,7 @@ description: dashJump.gg brand identity and design system. Apply these guideline
 
 # dashJump.gg Brand Identity
 
-> Source of truth for all visual design decisions. Every value traces back to `private/brand/brand-preview-options.html` (Step 1 locked panel) or `private/brand/stitch/design.md`. Values marked **[NEW DECISION -- user confirm]** are newly specified here and have not been reviewed. Values marked **[NEEDS USER PICK]** have presented options but no selection yet.
+> Source of truth for all visual design decisions. Every value traces back to `private/brand/brand-preview-options.html` (Step 1 locked panel) or `private/brand/stitch/design.md`. Values marked **[NEW DECISION -- user confirm]** are newly specified here and have not been reviewed.
 
 ---
 
@@ -139,19 +139,15 @@ Source: `private/brand/brand-preview-options.html` locked decisions panel + `pri
 
 Rationale: professional software feel; dark gunmetal blue; contrast with team Sapphire comes from lightness value, not hue (avoiding clash at a glance). Distinct from every major esports analytics competitor.
 
-**Interactive states -- [NEEDS USER PICK]**
+**Interactive states -- confirmed Set B (2026-04-14)**
 
-Three candidate shade sets. Pick one before Step 4.
-
-| State | Set A | Set B (recommended) | Set C |
-|-------|-------|---------------------|-------|
-| Default | `#3A6490` | `#3A6490` | `#3A6490` |
-| Hover | `#4878A8` | `#4D7DB5` | `#3F6E9E` |
-| Active (pressed) | `#2E5278` | `#2A4F7A` | `#325C85` |
-| Focus ring color | `#3A6490` (ring-offset cutout) | `#6399C5` | `#5589B8` |
-| Disabled | `#2A4560` at `opacity:0.5` | `#3A6490` at `opacity:0.4` | `#1E3550` at `opacity:0.6` |
-
-Set A: subtle shifts (close stops). Set B: more expressive value range -- better interactive affordance for analytics UI. Set C: mid-range. Recommendation is Set B.
+| State | Value |
+|-------|-------|
+| Default | `#3A6490` |
+| Hover | `#4D7DB5` |
+| Active (pressed) | `#2A4F7A` |
+| Focus ring color | `#6399C5` |
+| Disabled | `#3A6490` at `opacity: 0.4` |
 
 ### Secondary: Muted Sage
 
@@ -163,9 +159,9 @@ Interactive shades: **[NEW DECISION -- user confirm]** -- follow the same relati
 
 ### Tertiary: Deep Plum
 
-`#362960` -- confirmed in Step 1 locked panel (palette PB selected). Used for accent backgrounds, badges, tag backgrounds.
+`#362960` -- confirmed in Step 1 locked panel (palette PB selected). Locked as sole tertiary (2026-04-14). Used for accent backgrounds, badges, tag backgrounds, premium callout containers.
 
-**[CONFLICT FLAGGED]** The original plan called for Gold `~#D4A839` as tertiary for "premium callouts, achievement moments, Deadlock industrial nod." Step 1 exploration replaced this with Deep Plum. If gold moments (achievements, premium tier features) are a product priority, a fourth accent color needs to be added. Raise with user before Step 4.
+Deep Plum replaces the original plan's Gold `~#D4A839`. Gold was ruled out -- Deep Plum provides sufficient premium signal without adding a warm yellow that competes with team Amber in match analysis contexts.
 
 ---
 
@@ -227,7 +223,7 @@ Semantic background tints -- **[NEW DECISION -- user confirm]**: use the semanti
 
 12 colors for Recharts-based charts: Sankey diagrams, timelines, bar charts, line charts.
 
-**[NEW DECISION -- user confirm]** No data viz palette was specified in `design.md` or `brand-preview-options.html`. This palette is newly specified. User should review before Step 4.
+No data viz palette was specified in `design.md` or `brand-preview-options.html`. This palette was newly specified in Step 2 and accepted as the starting point for Step 3 (2026-04-14). May be refined after visual review in brand-preview.html.
 
 Requirements: no red/green-only pairs for critical distinctions; deuteranopia and protanopia safe; distinct from team and semantic colors; work on both dark and light surfaces.
 
@@ -427,9 +423,10 @@ All interactive elements follow this five-state vocabulary. Use Tailwind's state
 ### Per-component state reference
 
 **Primary button:**
-- Default: `background: var(--dj-primary)`, white text, `border-radius: var(--dj-radius-md)`
-- Hover/active: shades from user pick above (**[NEEDS USER PICK]**)
-- Focus: focus ring (see Section 16)
+- Default: `background: var(--dj-primary)` (`#3A6490`), white text, `border-radius: var(--dj-radius-md)`
+- Hover: `background: #4D7DB5`
+- Active: `background: #2A4F7A`, `transform: scale(0.98)`
+- Focus: focus ring with `#6399C5` (see Section 16)
 - Disabled: `opacity: 0.4`
 
 **Secondary / ghost button:**
@@ -550,7 +547,7 @@ Error Boundary (page-level): full-page treatment with 24px icon and "Reload page
 
 ## 20. Gradient Data Components -- Lane Cards
 
-**[NEW DECISION -- user confirm]** This entire section specifies a new component category not present in `design.md`. Specification is derived from `private/plans/implementation/brand-discovery.md`. User must confirm before Step 4 implementation.
+This section specifies a new component category not present in `design.md`. Specification is derived from `private/plans/implementation/brand-discovery.md`. Scrim opacity locked at `0.45` (2026-04-14).
 
 ### Concept
 
@@ -719,15 +716,13 @@ color: var(--dj-text-muted) or team color depending on context
 
 ## 25. Open User Decisions Before Step 4
 
+Rows 1, 3, 5, 10 resolved 2026-04-14 (see Decisions Log in brand-discovery.md).
+
 | # | Item | Section | Status |
 |---|------|---------|--------|
-| 1 | Primary interactive state shade set (A / B / C) | 3 | **[NEEDS USER PICK]** -- recommend Set B |
 | 2 | Secondary (Muted Sage) interactive shades | 3 | Not yet specified |
-| 3 | Deep Plum vs Gold tertiary -- plan originally called for Gold | 3 | **[NEEDS USER PICK]** -- confirm Deep Plum is final or add Gold as 4th accent |
 | 4 | Warning/Amber disambiguation in shared contexts | 6 | **[NEW DECISION -- user confirm]** -- secondary signal (icon/label/border) required |
-| 5 | Data viz 12-color palette | 7 | **[NEW DECISION -- user confirm]** -- full palette presented |
 | 6 | Semantic color tinted backgrounds (`opacity: 0.12`) | 6 | **[NEW DECISION -- user confirm]** |
 | 7 | Dark mode shadow levels 3-4 (ring-based) | 11 | **[NEW DECISION -- user confirm]** |
 | 8 | `radius-lg` (12px) and `radius-full` additions | 12 | **[NEW DECISION -- user confirm]** -- values are standard |
 | 9 | Visited link style (none proposed) | 15 | **[NEW DECISION -- user confirm]** |
-| 10 | Lane Cards gradient component spec (entire Section 20) | 20 | **[NEW DECISION -- user confirm]** -- full spec presented |
