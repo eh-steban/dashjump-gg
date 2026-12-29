@@ -13,7 +13,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
+# The main checkout, also when this copy is the one inside a worktree.
+REPO_ROOT="$(dirname "$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir)")"
 PARENT_DIR="$(dirname "$REPO_ROOT")"
 REPO_NAME="$(basename "$REPO_ROOT")"   # dashjump-gg
 
@@ -211,7 +212,7 @@ cmd_start() {
     -c "SELECT COUNT(*) FROM alembic_version;" 2>/dev/null | tr -d ' \n' || echo "0")
   if [[ "$rows" == "0" ]]; then
     echo "Fresh DB -- running migrations..."
-    dc "$dir" run --rm dashjump-backend alembic upgrade head
+    dc "$dir" run --rm --no-deps dashjump-backend alembic upgrade head
   fi
 
   if $full; then
@@ -225,7 +226,11 @@ cmd_start() {
 cmd_exec() {
   local name="${1:-}"; shift || true
   local dir="${PARENT_DIR}/${REPO_NAME}-${name}"
-  if [[ -z "$name" || ! -d "$dir" || $# -lt 2 ]]; then
+  if [[ -n "$name" && ! -d "$dir" ]]; then
+    echo "No worktree at ${dir}" >&2
+    exit 1
+  fi
+  if [[ -z "$name" || $# -lt 2 ]]; then
     echo "Usage: scripts/wt exec <name> <service> <command...>" >&2
     exit 1
   fi
@@ -248,7 +253,8 @@ cmd_sync() {
     private_branch=$(git -C "${dir}/private" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
     if [[ -n "$private_branch" && "$private_branch" != "HEAD" && "$private_branch" != "main" ]]; then
       echo "Rebasing private/${private_branch} onto private/main..."
-      git -C "${dir}/private" rebase main
+      git -C "${dir}/private" fetch origin
+      git -C "${dir}/private" rebase origin/main
     fi
   fi
   echo "Applying migrations..."
@@ -269,6 +275,26 @@ cmd_remove() {
   branch=$(git -C "$REPO_ROOT" worktree list --porcelain \
     | grep -A3 "^worktree ${dir}$" \
     | grep "^branch " | sed 's|branch refs/heads/||') || branch=""
+
+  # The worktree's private/ keeps its commits inside the worktree's own git
+  # folder, so removing the worktree destroys any that were never pushed.
+  local tree unsaved=false
+  for tree in "$dir" "${dir}/private"; do
+    [[ -e "${tree}/.git" ]] || continue
+    if [[ -n "$(git -C "$tree" status --porcelain)" ]]; then
+      echo "Uncommitted work in ${tree}" >&2
+      unsaved=true
+    fi
+  done
+  if [[ -e "${dir}/private/.git" ]] \
+    && [[ -n "$(git -C "${dir}/private" log --oneline -1 --branches HEAD --not --remotes)" ]]; then
+    echo "Commits in ${dir}/private that were never pushed" >&2
+    unsaved=true
+  fi
+  if $unsaved; then
+    echo "Nothing was removed. Commit and push that work, or delete it yourself, then try again." >&2
+    exit 1
+  fi
 
   dc "$dir" down --volumes 2>/dev/null || true
 

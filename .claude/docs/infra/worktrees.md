@@ -23,7 +23,7 @@ scripts/wt create <short-name> [branch-name]
 scripts/wt create souls feature/souls-tracking
 ```
 
-Run every `scripts/wt` command from the main checkout. The worktree branches from `main`, so each agent starts from a clean base. The script allocates ports, writes `.env`, copies the docker-compose override, and starts the stack. Then open a new terminal in the new directory and run `claude`.
+`scripts/wt` works from any checkout. The worktree branches from `main`, so each agent starts from a clean base. The script allocates ports, writes `.env`, copies the docker-compose override, and starts the stack. Then open a new terminal in the new directory and run `claude`.
 
 ## Viewing All Worktrees
 
@@ -101,13 +101,16 @@ git -C <worktree>/private checkout -b <branch-name>
 When the feature PR merges to main, also merge the private branch:
 
 ```bash
+git -C <worktree>/private push -u origin <branch>       # its commits exist nowhere else until pushed
+git -C private fetch
 git -C private checkout main
-git -C private merge feature/<name>
+git -C private merge origin/<branch>
+git -C private push
 git add private
-git commit -m "chore: update private submodule after feature/<name>"
+git commit -m "chore: update private submodule after <branch>"
 ```
 
-`wt sync` rebases the private branch alongside the parent. `wt remove` deletes the private branch if it is already merged, or warns if it has unmerged commits.
+`wt sync` rebases the private branch alongside the parent. `wt remove` stops, and removes nothing, while either tree has uncommitted work or `private/` has commits that were never pushed.
 
 ## Merge Workflow
 
