@@ -1,4 +1,4 @@
-enum MoveType {
+export enum MoveType {
   Normal = 0,
   Ability = 1,
   AbilityDebuff = 2,

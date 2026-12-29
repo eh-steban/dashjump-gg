@@ -1,4 +1,3 @@
-from typing import Optional
 from sqlmodel import SQLModel
 from app.domain.boss import BossData
 from app.domain.creep import LaneCreepData
@@ -7,7 +6,6 @@ from app.domain.lane_pressure import LanePressureData
 from app.domain.player import (
     PlayerData,
     # PlayerInfo,
-    NPC,
     PlayerMatchData,
     Positions,
     ParsedAttackerVictimMap

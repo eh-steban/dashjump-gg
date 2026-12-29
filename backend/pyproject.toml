@@ -80,3 +80,15 @@ timezone = "UTC"
 # executable = "ruff"
 # options = "check --fix REVISION_SCRIPT_FILENAME"
 
+[tool.ruff]
+target-version = "py313"
+
+# Real mistakes only. Style and import order wait for a formatting pass of
+# their own, so this stays green without touching most of the code.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+# python3-openid ships no type information.
+[[tool.mypy.overrides]]
+module = "openid.*"
+ignore_missing_imports = true

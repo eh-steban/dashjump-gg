@@ -8,8 +8,6 @@ from app.domain.match_analysis import TransformedMatchData
 from app.infra.db.parsed_match import ParsedMatch
 from app.infra.db.session import get_db_session
 from app.domain.exceptions import (
-    MatchDataUnavailableException,
-    MatchParseException,
     MatchDataIntegrityException,
 )
 from app.utils.datetime_utils import utcnow

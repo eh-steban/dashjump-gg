@@ -1,0 +1,43 @@
+# Install once per clone: `pre-commit install -t pre-commit -t commit-msg`.
+# Service checks (tests, types, clippy) need the containers and run in CI.
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        files: ^backend/app/.*\.py$
+
+  # Same types as ~/.claude/docs/infra/git.md.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args: [feat, fix, refactor, perf, test, docs, chore, ci]
+
+  - repo: local
+    hooks:
+      - id: learnings
+        name: learnings are well formed
+        # A clone without the private submodule has no learnings to check.
+        entry: sh -c '[ ! -d private/learnings ] || scripts/learn check'
+        language: system
+        files: ^(scripts/learn|private)$
+        # The submodule pointer is a directory, which the default skips.
+        types: []
+        types_or: [file, directory]
+        pass_filenames: false
+
+      - id: learn-tests
+        name: learnings tool tests
+        entry: python3 scripts/tests/test_learn.py
+        language: system
+        files: ^scripts/(learn|tests/test_learn\.py)$
+        pass_filenames: false

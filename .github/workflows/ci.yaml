@@ -16,6 +16,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
+      - run: npx tsc --noEmit
+        working-directory: frontend
       - run: npm run build
         working-directory: frontend
       # TODO: Browser tests require Playwright setup
@@ -53,17 +55,28 @@ jobs:
       - run: pytest
         working-directory: backend
 
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python3 scripts/tests/test_learn.py
+
   parser:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: parser
+      - run: cargo test
+        working-directory: parser
       - run: cargo fmt --check
         working-directory: parser
       - run: cargo clippy -- -D warnings
-        working-directory: parser
-      - run: cargo test
         working-directory: parser

@@ -81,7 +81,7 @@ async def get_match_analysis(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to store parsed payload in DB",
         )
-    except SQLAlchemyError as db_err:
+    except SQLAlchemyError:
         logger.exception(
             "Database error while fetching parsed payload for match_id=%s", match_id
         )

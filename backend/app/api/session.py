@@ -43,7 +43,7 @@ async def get_current_user(settings: SettingsDep, token: str, session: DbSession
 
         logger.info(f"User {user_id} authenticated successfully.")
         return user
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",

@@ -35,7 +35,7 @@ class CircuitBreaker:
                 self.state = "closed"
                 self.failures = 0
             return result
-        except ParserServiceError as e:
+        except ParserServiceError:
             self.failures += 1
             self.last_failure_time = time.time()
 
