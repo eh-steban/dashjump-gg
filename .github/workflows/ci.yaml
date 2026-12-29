@@ -52,7 +52,10 @@ jobs:
         working-directory: backend
       - run: mypy app/
         working-directory: backend
-      # Importing the app needs a well-formed key. This one is made per run.
+      # The tests read the example settings. The key must be well formed, so it
+      # is made per run.
+      - run: cp .env.example .env
+        working-directory: backend
       - run: >-
           FERNET_SECRET_KEY=$(python -c
           "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
@@ -84,6 +87,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: parser
+      # The replay library compiles Valve's protobuf files.
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - run: cargo test
         working-directory: parser
       - run: cargo fmt --check
