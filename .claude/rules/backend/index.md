@@ -41,7 +41,7 @@ docker compose exec dashjump-backend alembic revision --autogenerate -m "descrip
 - Services read as an action: `MatchDataService.transform`, `PlayersDataService.aggregate`. Plural when it handles many.
 - A constant that is not obvious carries its source in a comment, or `TODO: verify -- <reason>`.
 - Never edit a migration that has been applied. Test up and down.
-- Errors: raise the exceptions in `domain/exceptions.py`; routes map them. Missing match 404, parser failure 502, bad data 500. A Deadlock API failure returns 404 today, which hides an outage as a missing match. Never return exception text from a 500.
+- Errors: raise the exceptions in `domain/exceptions.py`; routes map them. Missing match 404, parser failure 502, bad data 500. A Deadlock API failure returns 404 on a new match and 500 on a cached one today; neither says there was an outage. Never return exception text from a 500.
 - Logs carry `match_id` and never a token, a Steam session or a whole response body.
 - A new top-level parser field that needs no transform has four places: `ParsedMatchResponse`, `TransformedMatchData`, `MatchDataService.transform`, and `AnalyzeMatchUseCase`, which builds the response field by field. Miss the last and the field silently keeps its default. No new service.
 

@@ -6,7 +6,7 @@ paths:
 ---
 # Frontend
 
-React 19, TypeScript (strict), Vite, Tailwind 4. Charts use Recharts and ECharts.
+React 19, TypeScript (strict), Vite, Tailwind 4. Charts use ECharts; Recharts is installed and unused.
 
 ## Layout
 
@@ -22,7 +22,7 @@ frontend/src/
 └── utils/
 ```
 
-Imports point down this list. `domain/` and `utils/` import nothing of ours. A component does not fetch; pages and hooks do.
+Aim for imports that point down this list, `domain/` and `utils/` importing nothing of ours, and fetching in pages and hooks rather than components. `ProfilePage.tsx` still fetches, and `data/` imports `domain/`.
 
 ## Commands
 
@@ -42,7 +42,7 @@ The dev server already runs in the container; do not start another. `npm run bui
 
 - World units are the same for players, creeps and objectives (`WORLD_BOUNDS`). One conversion, `worldToMinimapPixels`, serves them all.
 - Living creeps are drawn from `laneCreepData.creeps`; the pin where a wave died comes from `wave_meta`. A pin disappears once a newer wave of the same lane and team has died, so there is at most one per lane and team.
-- Canvas for what moves every second, SVG for what is clicked.
+- The layers are SVG. If drawing every second becomes slow, canvas is the next step; nothing uses it yet.
 
 ## Showing data
 

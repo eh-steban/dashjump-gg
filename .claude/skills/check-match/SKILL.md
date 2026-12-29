@@ -9,9 +9,9 @@ Unit tests here use small invented matches. They have passed while the page was 
 
 ## Steps
 
-1. **Choose a match.** Replays already on disk are in `parser/src/replays/`, named `<match id>_<salt>.dem`. 68182475 has walkers, sinners and three mid-boss cycles. 75972233 is a full 48-minute match used by most probes.
+1. **Choose a match.** Replays already on disk are in `parser/src/replays/`, named `<match id>.dem` or `<match id>_<salt>.dem`. 68182475 has walkers, sinners and three mid-boss cycles. 75972233 is a full 48-minute match used by most probes.
 2. **Write down what you expect** before you look, from something other than our code: the game's rules, the in-game replay, or the Deadlock API's own summary.
-3. **Start the stack with the parser**: `docker compose up -d`, or `scripts/wt start <name> --full`. The first Rust build takes minutes. `scripts/wt list` gives a worktree's ports.
+3. **Start the stack with the parser**: `docker compose up -d`, or `scripts/wt start <name> --full`. The first Rust build takes minutes. In a worktree, use `scripts/wt exec <name>` in place of `docker compose exec` below, and its backend port from `scripts/wt list` in place of 8000; otherwise you test the main checkout. Check that the parser answers and that the replay file is on disk: the next step deletes a parse that only they can make again.
 4. **Clear both cached copies** or you will be reading last week's parse. The browser keeps its own in localStorage: use a fresh profile, or clear it. The backend's:
 
    ```bash
@@ -23,7 +23,6 @@ Unit tests here use small invented matches. They have passed while the page was 
    - `positions` has one more entry than `match_duration_s`, and twelve players appear.
    - At second 0 every player is at their own base.
    - A destroyed objective stays at health 0.
-   - Net worth never starts at 0 and mostly rises.
 7. **Look at the page** for that match (`frontend-inspector` has a browser). Compare one number on screen with the same number in the response.
 
 ## Excuses

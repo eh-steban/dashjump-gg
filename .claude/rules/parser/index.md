@@ -44,4 +44,4 @@ The container has the crates; the host does not. Do not look for their source un
 
 ## Testing on real data
 
-The endpoint takes a base64url address, not a path or a match id. Go through the backend: `GET http://localhost:8000/match/analysis/{match_id}`. Cached replays are in `parser/src/replays/`; the `check-match` skill has the steps.
+The endpoint takes a base64url string: Valve's address, or the name of a replay already on disk. The backend builds it for you, so go through that: `GET http://localhost:8000/match/analysis/{match_id}`. Cached replays are in `parser/src/replays/`; the `check-match` skill has the steps.

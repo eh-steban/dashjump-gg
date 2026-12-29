@@ -36,7 +36,7 @@ Reference docs and generated types say what might be in a replay. Only a replay 
 
 - Class and field names are in the replay's own tables. `probe_all_entity_classes.rs` prints them; haste keeps only hashes. The values of enums such as `m_NPCState` are in no `.proto` either: watch them change in the inspector.
 - Values as they change: open the replay in `blukai.github.io/haste-inspector`, go to tick = (match second + `match_start_time_s`) x 64.
-- Our library is `deadlock-api/haste`, with async visitor methods. Older examples from `blukai/haste` do not compile.
+- Our library is the `deadlock-api` fork of haste, with async visitor methods. That organization removed it, so `parser/Cargo.toml` pins the same commit elsewhere. Older examples from `blukai/haste` do not compile.
 - Fetch GitHub files from `raw.githubusercontent.com` or the API. The `/tree/` pages hang.
 - In Rust, `k_EUserMsg_BossKilled` is `KEUserMsgBossKilled`.
 
