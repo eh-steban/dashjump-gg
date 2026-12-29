@@ -174,7 +174,7 @@ Source: `design.md`.
 | Token | CSS var | Hex | Name | Role |
 |-------|---------|-----|------|------|
 | `team-amber` | `--dj-team-amber` | `#F59E0B` | Amber | Team 0 -- all team UI |
-| `team-sapphire` | `--dj-team-sapphire` | `#3B82F6` | Sapphire | Team 1 -- all team UI |
+| `team-sapphire` | `--dj-team-sapphire` | `#1E4A7A` | Sapphire | Team 1 -- all team UI |
 
 **Usage rules:**
 - Apply team colors only in contexts that are explicitly team-assigned: player cards, lane pressure, objective markers, score bars, guardian HP bars.
@@ -182,21 +182,34 @@ Source: `design.md`.
 - Team color tokens are the same across dark and light modes -- they are game-data colors, not surface colors.
 - A dead player's avatar uses `opacity: 0.3` + `filter: grayscale(100%)`, not a tinted team color.
 
+### Team Side Display Names
+
+Deadlock's two sides have canonical display names used in match headers, scoreboards, and the Team Display HUD. The color token names (Amber / Sapphire) remain unchanged -- these are the display labels only.
+
+| Side | Display name | Color token |
+|------|-------------|-------------|
+| Team 0 | **Hidden King** | `--dj-team-amber` (#F59E0B) |
+| Team 1 | **Archmother** | `--dj-team-sapphire` (#1E4A7A) |
+
+Source: in-game end-of-match scoreboard (Screenshot 185155, 2026-04-13).
+
+Use "Hidden King" / "Archmother" in: match header team name blocks, scoreboard section headers, Team Display HUD team labels, and any copy that references a specific side by name. Use "Amber" / "Sapphire" only in technical contexts (color token references, CSS variable names, code comments).
+
 ---
 
 ## 5. Lane Colors
 
 Match analysis contexts only. Never used as brand or UI accents.
 
-Source: `design.md`.
+Source: `brand-preview-options.html` Section 04 (locked). Three lanes, matching in-game minimap naming.
 
-| Token | CSS var | Hex | Name |
-|-------|---------|-----|------|
-| `lane-yellow` | `--dj-lane-yellow` | `#EAB308` | Yellow lane |
-| `lane-blue` | `--dj-lane-blue` | `#3B82F6` | Blue lane |
-| `lane-green` | `--dj-lane-green` | `#22C55E` | Green lane |
+| Token | CSS var | Hex | Name | Notes |
+|-------|---------|-----|------|-------|
+| `lane-yellow` | `--dj-lane-yellow` | `#EAB308` | Yellow lane | Tailwind yellow-500 |
+| `lane-blue` | `--dj-lane-blue` | `#3B82F6` | Blue lane | Tailwind blue-500 |
+| `lane-green` | `--dj-lane-green` | `#22C55E` | Green lane | Tailwind green-500 |
 
-**Ambiguity note:** `--dj-lane-blue` and `--dj-team-sapphire` share the same hex `#3B82F6`. Always use the semantically correct token -- never substitute one for the other. Treating them as distinct allows future desaturation of the lane variant without affecting team color.
+**Note:** `--dj-lane-blue` (#3B82F6) and `--dj-team-sapphire` (#1E4A7A) are both blue-family but distinct. Lane blue is the brighter Tailwind hue for minimap/lane association; team sapphire is the deeper brand shade for Archmother team UI. Always use the token that matches the semantic context (lane vs team) rather than picking the hex that looks right.
 
 ---
 
@@ -551,7 +564,7 @@ This section specifies a new component category not present in `design.md`. Spec
 
 ### Concept
 
-Each lane card's background is a left-to-right gradient encoding lane pressure. Amber (`#F59E0B`) bleeds from the left; Sapphire (`#3B82F6`) bleeds from the right. The gradient midpoint position is driven by the pressure ratio.
+Each lane card's background is a left-to-right gradient encoding lane pressure. Amber (`#F59E0B`) bleeds from the left; Sapphire (`#1E4A7A`) bleeds from the right. The gradient midpoint position is driven by the pressure ratio.
 
 ### Three visual states
 
@@ -592,6 +605,12 @@ Text placed directly on a two-color gradient fails WCAG on at least one side. So
 Text on scrim: `#FFFFFF` or `rgba(255,255,255,0.85)`. WCAG check: at `rgba(0,0,0,0.45)` scrim over `#F59E0B`, effective background is ~`#8D5A06`; white text ratio ~6.5:1 -- passes AA.
 
 Set `--lane-midpoint` via React inline style from the pressure value.
+
+### Guardian count
+
+**3 guardians per team** (corrected 2026-04-13). Each lane has one guardian per side. Deadlock has 4 lanes, so each team has 4 lane guardians total. "Guardian Control" stat displays the count of enemy guardians destroyed out of 3 (e.g., "2/3 destroyed"). Do not render 4 guardian pips -- use exactly 3.
+
+Update: after domain review -- Deadlock has 4 lanes x 2 teams = 8 guardians total (4 per team). The "3 per team" figure shown in the brand preview reflects a simplified 3-lane mock. **[FLAG-GUARDIAN-COUNT]** -- user confirm exact per-team guardian count before Step 4 implementation. Use 3 in preview for now.
 
 ### `prefers-reduced-motion`
 
@@ -714,7 +733,24 @@ color: var(--dj-text-muted) or team color depending on context
 
 ---
 
-## 25. Open User Decisions Before Step 4
+## 25. Data Viz Palette -- Graph Color Inspirations from Screenshots
+
+The 12-color data viz palette (Section 7) was established in Step 2. After reviewing in-game screenshots (2026-04-13), the following color observations are noted as refinement candidates -- NOT a wholesale replacement.
+
+**From end-match scoreboard (Screenshot 185155):**
+- Damage bars: a warm amber-orange similar to `--dj-viz-2` (#E8A838) -- consistent with current palette
+- Net worth bars: the highlighted top player uses a brighter amber-gold (closer to `#F0B429`) -- consider adding as an accent for "top performer" callouts
+- Obj time column: a muted teal bar (close to `--dj-viz-5` #5FAAB8) -- confirms that color
+
+**From in-game HUD (Screenshot 183958):**
+- Bottom stats bar: souls count uses white on dark background -- consistent with `--dj-text-primary`
+- Item grid backgrounds: dark surface tiles, no color signals -- consistent with current surface stack
+
+**Recommendation:** Current 12-color palette is well-aligned with the in-game aesthetic. The net worth amber-gold (`#F0B429`) could be added as a 13th "highlight" token `--dj-viz-highlight` for top-performer callouts. [NEW DECISION -- user confirm]
+
+---
+
+## 26. Open User Decisions Before Step 4
 
 Rows 1, 3, 5, 10 resolved 2026-04-14 (see Decisions Log in brand-discovery.md).
 
@@ -726,3 +762,8 @@ Rows 1, 3, 5, 10 resolved 2026-04-14 (see Decisions Log in brand-discovery.md).
 | 7 | Dark mode shadow levels 3-4 (ring-based) | 11 | **[NEW DECISION -- user confirm]** |
 | 8 | `radius-lg` (12px) and `radius-full` additions | 12 | **[NEW DECISION -- user confirm]** -- values are standard |
 | 9 | Visited link style (none proposed) | 15 | **[NEW DECISION -- user confirm]** |
+| 12 | Guardian count per team | 20 | **[FLAG-GUARDIAN-COUNT] -- user confirm** 3 or 4 per team |
+| 13 | Team Display HUD layout (Section 13 new component) | 25 | **[FLAG-I] -- user confirm** portrait size 36x36, level chip 18px |
+| 14 | Bridge buff icon shape (hexagon) | Phase Breakdown | **[FLAG-J] -- user confirm** |
+| 15 | Team Fight card participant avatar size 28x28 | 24 | **[FLAG-K] -- user confirm** |
+| 16 | Data viz highlight token `--dj-viz-highlight` #F0B429 | 7 / 25 | **[NEW DECISION -- user confirm]** |
