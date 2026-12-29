@@ -42,6 +42,7 @@ from pathlib import Path
 
 NEEDED = 3
 SHOWN = 5
+LONGEST = 300
 STATUSES = ("noted", "confirmed", "disputed", "replaced")
 FOLDER = Path("private/learnings")
 WRITES = ("add", "see", "dispute", "promote", "replace")
@@ -65,6 +66,16 @@ def find_root(start):
         ):
             return None
     return None
+
+
+def repository(root):
+    """The git folder a checkout shares with its worktrees."""
+    git = root / ".git"
+    if not git.is_file():
+        return git.resolve()
+    target = git.read_text().partition("gitdir:")[2].strip()
+    folder = (root / target).resolve()
+    return folder.parents[1] if folder.parent.name == "worktrees" else folder
 
 
 @contextlib.contextmanager
@@ -172,7 +183,9 @@ class Finding:
         write(self.path, text)
 
     def label(self):
-        if self.status == "confirmed":
+        if self.status == "confirmed" and any(
+            s[1] == "promoted" for s in self.sightings
+        ):
             return "confirmed"
         if self.status == "disputed":
             return "DISPUTED, check before relying on it"
@@ -345,7 +358,12 @@ def cmd_hook():
         event = json.load(sys.stdin)
         used = Path(event["tool_input"]["file_path"]).resolve()
         root = find_root(used.parent)
-        if root is None:
+        # Findings go straight to the agent, so another repository's files
+        # must not be able to supply them.
+        home = find_root(Path(__file__).resolve().parent)
+        if root is None or home is None or (
+            repository(root) != repository(home)
+        ):
             return 0
         # Each agent has its own context, so each one is told once.
         who = f"{event.get('session_id', '')}-{event.get('agent_id', 'main')}"
@@ -359,7 +377,8 @@ def cmd_hook():
             return 0
         shown = new[:SHOWN]
         lines = [f"Earlier findings about {relative} (private/learnings/):"]
-        lines += [f"- {f.slug} ({f.label()}): {f.summary}" for f in shown]
+        lines += [f"- {f.slug} ({f.label()}): {f.summary[:LONGEST]}"
+                  for f in shown]
         if len(new) > SHOWN:
             more = len(new) - SHOWN
             lines.append(f"- {more} more: scripts/learn find <words>")

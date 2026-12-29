@@ -207,6 +207,31 @@ class Learn(unittest.TestCase):
         (self.root / "private/specs").mkdir()
         self.assertIn("tick-rate", self.hook("private/specs/a.md"))
 
+    def other_checkout(self, git):
+        other = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, other)
+        shutil.copytree(self.folder, other / "private/learnings")
+        (other / "parser/src").mkdir(parents=True)
+        (other / ".git").write_text(f"gitdir: {git}\n")
+        return self.hook(other / "parser/src/main.rs")
+
+    def test_hook_ignores_another_repository(self):
+        self.add()
+        (self.root / ".git").mkdir()
+        self.assertEqual(self.other_checkout("/else/.git/worktrees/w"), "")
+
+    def test_hook_serves_a_sibling_worktree(self):
+        self.add()
+        (self.root / ".git").mkdir()
+        git = self.root / ".git/worktrees/w"
+        self.assertIn("tick-rate", self.other_checkout(git))
+
+    def test_unpromoted_confirmation_is_not_shown_as_confirmed(self):
+        self.add()
+        path = self.folder / "tick-rate.md"
+        path.write_text(path.read_text().replace("noted", "confirmed"))
+        self.assertIn("(unverified", self.hook())
+
     def test_double_star_matches_the_top_folder_too(self):
         self.add(paths="parser/**/*.rs")
         self.assertIn("tick-rate", self.hook("parser/top.rs"))
