@@ -52,17 +52,27 @@ jobs:
         working-directory: backend
       - run: mypy app/
         working-directory: backend
-      - run: pytest
+      # Importing the app needs a well-formed key. This one is made per run.
+      - run: >-
+          FERNET_SECRET_KEY=$(python -c
+          "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+          pytest
         working-directory: backend
 
   harness:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # private/ must stay a pointer to the private repository.
+      - run: git ls-files -s private | grep -q '^160000 [0-9a-f]* 0.private$'
+      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --no-banner --log-opts="origin/main..HEAD"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
       - run: python3 scripts/tests/test_learn.py
+      - run: python3 scripts/tests/test_wt.py
 
   parser:
     runs-on: ubuntu-latest
