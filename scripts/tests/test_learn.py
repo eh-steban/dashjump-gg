@@ -207,24 +207,36 @@ class Learn(unittest.TestCase):
         (self.root / "private/specs").mkdir()
         self.assertIn("tick-rate", self.hook("private/specs/a.md"))
 
-    def other_checkout(self, git):
-        other = Path(tempfile.mkdtemp())
+    def other_checkout(self, listed):
+        """Another folder that says it is worktree w of this repository."""
+        other = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, other)
         shutil.copytree(self.folder, other / "private/learnings")
         (other / "parser/src").mkdir(parents=True)
-        (other / ".git").write_text(f"gitdir: {git}\n")
-        return self.hook(other / "parser/src/main.rs")
+        entry = self.root / ".git/worktrees/w"
+        entry.mkdir(parents=True)
+        (other / ".git").write_text(f"gitdir: {entry}\n")
+        owner = other if listed else self.root / "elsewhere"
+        (entry / "gitdir").write_text(f"{owner}/.git\n")
+        return other
 
-    def test_hook_ignores_another_repository(self):
+    def test_hook_ignores_a_folder_that_claims_to_be_a_worktree(self):
         self.add()
-        (self.root / ".git").mkdir()
-        self.assertEqual(self.other_checkout("/else/.git/worktrees/w"), "")
+        other = self.other_checkout(listed=False)
+        self.assertEqual(self.hook(other / "parser/src/main.rs"), "")
 
     def test_hook_serves_a_sibling_worktree(self):
         self.add()
-        (self.root / ".git").mkdir()
-        git = self.root / ".git/worktrees/w"
-        self.assertIn("tick-rate", self.other_checkout(git))
+        other = self.other_checkout(listed=True)
+        self.assertIn("tick-rate", self.hook(other / "parser/src/main.rs"))
+
+    def test_hook_run_from_a_worktree_serves_the_main_checkout(self):
+        self.add()
+        other = self.other_checkout(listed=True)
+        (other / "scripts").mkdir()
+        self.script = other / "scripts/learn"
+        shutil.copy(LEARN, self.script)
+        self.assertIn("tick-rate", self.hook())
 
     def test_unpromoted_confirmation_is_not_shown_as_confirmed(self):
         self.add()
