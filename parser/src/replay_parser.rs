@@ -16,7 +16,7 @@ use haste::valveprotos::deadlock::{
 use prost::Message;
 use tracing::{error, info};
 
-use crate::domain::{DamageRecord, Player, PlayerPosition};
+use crate::domain::{DamageRecord, KillBountyEvent, Player, PlayerPosition};
 // Note: CreepSnapshot, LaneCreepData etc. are used via CreepTracker::get_output()
 use crate::entities::constants::*;
 use crate::tracking::{BossTracker, CreepTracker, SoulsTracker};
@@ -501,8 +501,11 @@ impl Visitor for &mut MyVisitor {
             _ => {}
         }
 
-        // Track souls balance from controller entities (m_PlayerDataGlobal.m_iGoldNetWorth lives
-        // on CCitadelPlayerController, not CCitadelPlayerPawn)
+        // Track souls balances:
+        // - Networth (m_PlayerDataGlobal.m_iGoldNetWorth) lives on CCitadelPlayerController.
+        // - Spendable (m_nCurrencies base key) lives on CCitadelPlayerPawn.
+        //   The pawn->slot join is via m_hPawn on the controller -- register it here so that
+        //   pawn updates below can resolve player_slot without re-reading the controller.
         if match_started
             && hash == CCITADELPLAYERCONTROLLER_ENTITY
             && !matches!(delta_header, DeltaHeader::DELETE)
@@ -510,7 +513,26 @@ impl Visitor for &mut MyVisitor {
             let player_slot = entity.get_value::<u32>(&LOBBY_PLAYER_SLOT_KEY).unwrap();
             let balance = entity.get_value::<i32>(&GOLD_NET_WORTH_KEY).unwrap();
             self.souls_tracker
-                .handle_pawn_update(entity.index(), player_slot, balance);
+                .handle_networth_update(entity.index(), player_slot, balance);
+
+            // Register the pawn entity index -> player_slot mapping so spendable updates
+            // on CCitadelPlayerPawn can resolve back to a slot. m_hPawn is an entity handle;
+            // ehandle_to_index strips the serial bits to yield a raw entity index.
+            if let Some(pawn_handle) = entity.get_value::<u32>(&CONTROLLER_HANDLE_KEY) {
+                let pawn_index = ehandle_to_index(pawn_handle) as i32;
+                self.souls_tracker.register_pawn_slot(pawn_index, player_slot);
+            }
+        }
+
+        // Track spendable balance from pawn entities (m_nCurrencies base key).
+        if match_started
+            && hash == CCITADELPLAYERPAWN_ENTITY
+            && !matches!(delta_header, DeltaHeader::DELETE)
+        {
+            if let Some(balance) = entity.get_value::<i32>(&CURRENCIES_KEY) {
+                self.souls_tracker
+                    .handle_spendable_update(entity.index() as i32, balance);
+            }
         }
 
         Ok(())
@@ -588,11 +610,16 @@ impl Visitor for &mut MyVisitor {
                 .match_start_time_s
                 .map(|start| self.total_match_time_s.saturating_sub(start))
                 .unwrap_or(0);
-            self.souls_tracker.handle_hero_killed(
-                msg.entindex_scorer.unwrap_or(-1),
-                msg.entindex_victim.unwrap_or(-1),
+            self.souls_tracker.handle_hero_killed(KillBountyEvent {
                 match_sec,
-            );
+                victim_entindex: msg.entindex_victim.unwrap_or(-1),
+                inflictor_entindex: msg.entindex_inflictor.unwrap_or(-1),
+                attacker_entindex: msg.entindex_attacker.unwrap_or(-1),
+                assister_entindexes: msg.entindex_assisters,
+                scorer_entindex: msg.entindex_scorer.unwrap_or(-1),
+                respawn_reason: msg.respawn_reason.unwrap_or(0),
+                victim_team_number: msg.victim_team_number.unwrap_or(0),
+            });
         }
 
         // Handle post-match details (damage matrix)
@@ -661,3 +688,6 @@ pub async fn parse_replay(replay_full_path: &str) -> Result<serde_json::Value> {
 
     Ok(visitor.get_match_data_json())
 }
+
+#[cfg(test)]
+mod tests;

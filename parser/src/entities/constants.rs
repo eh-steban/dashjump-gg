@@ -72,6 +72,18 @@ pub const OWNER_ENTITY_KEY: u64 = fkey_from_path(&["m_hOwnerEntity"]);
 pub const PLAYER_NAME_KEY: u64 = fkey_from_path(&["m_iszPlayerName"]);
 pub const STEAM_ID_KEY: u64 = fkey_from_path(&["m_steamID"]);
 pub const CONTROLLER_HANDLE_KEY: u64 = fkey_from_path(&["m_hPawn"]);
+/// Spendable souls balance. Lives on CCitadelPlayerPawn as m_nCurrencies (FixedArray[6]).
+///
+/// Due to the haste FixedArray slot-collapse issue, all 6 slots map to the same HashMap key.
+/// The key is constructed by the entity parse loop as:
+///   fxhash::add_u64_to_hash(hash("m_nCurrencies"), child.var_name.hash)
+/// where child.var_name == parent.var_name for FixedArray clones.
+/// This equals fkey_from_path(&["m_nCurrencies", "m_nCurrencies"]).
+///
+/// Only the last-written slot value is observable at this key -- Valve writes the primary
+/// souls-type slot last, so this gives us the spendable value needed for v1.
+/// See memory entry: reference_haste_fixed_array_collapse.md
+pub const CURRENCIES_KEY: u64 = fkey_from_path(&["m_nCurrencies", "m_nCurrencies"]);
 pub const TEAM_KEY: u64 = fkey_from_path(&["m_iTeamNum"]);
 pub const ORIGINAL_LANE_ASSIGNMENT_KEY: u64 = fkey_from_path(&["m_nOriginalLaneAssignment"]);
 pub const ASSIGNED_LANE_KEY: u64 = fkey_from_path(&["m_nAssignedLane"]);
