@@ -10,7 +10,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/learn\"; [ ! -f \"$f\" ] || python3 \"$f\" hook",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/learn\"; [ ! -f \"$f\" ] || python3 -I \"$f\" hook",
             "timeout": 10
           }
         ]

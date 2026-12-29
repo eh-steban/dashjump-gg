@@ -10,6 +10,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+MODULE = "gitdir: ../.git/modules/private\n"
 LEARN = Path(__file__).resolve().parents[1] / "learn"
 
 
@@ -19,6 +20,8 @@ class Learn(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         self.folder = self.root / "private/learnings"
         self.folder.mkdir(parents=True)
+        (self.root / ".git").mkdir()
+        (self.root / "private/.git").write_text(MODULE)
         (self.root / "scripts").mkdir()
         (self.root / "parser/src").mkdir(parents=True)
         self.tmp = self.root / "tmp"
@@ -203,7 +206,6 @@ class Learn(unittest.TestCase):
 
     def test_file_inside_a_submodule_still_gets_findings(self):
         self.add(paths="private/specs/**")
-        (self.root / "private/.git").write_text("gitdir: ../.git/modules/p\n")
         (self.root / "private/specs").mkdir()
         self.assertIn("tick-rate", self.hook("private/specs/a.md"))
 
@@ -212,6 +214,8 @@ class Learn(unittest.TestCase):
         other = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, other)
         shutil.copytree(self.folder, other / "private/learnings")
+        module = self.root / ".git/worktrees/w/modules/private"
+        (other / "private/.git").write_text(f"gitdir: {module}\n")
         (other / "parser/src").mkdir(parents=True)
         entry = self.root / ".git/worktrees/w"
         entry.mkdir(parents=True)
@@ -237,6 +241,95 @@ class Learn(unittest.TestCase):
         self.script = other / "scripts/learn"
         shutil.copy(LEARN, self.script)
         self.assertIn("tick-rate", self.hook())
+
+    def test_hook_ignores_findings_that_are_not_the_submodule(self):
+        self.add()
+        (self.root / "private/.git").unlink()
+        self.assertEqual(self.hook(), "")
+
+    def test_replaced_finding_cannot_be_disputed_back(self):
+        self.add()
+        self.run_learn("replace", "tick-rate", "--owner-said", "wrong")
+        result = self.run_learn(
+            "dispute", "tick-rate", "--by", "x", "--source", "b",
+            "--evidence", "e",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.hook(), "")
+
+    def test_text_changed_after_promotion_is_not_confirmed(self):
+        self.add()
+        self.run_learn(
+            "promote", "tick-rate", "--owner-said", "yes", "--early")
+        path = self.folder / "tick-rate.md"
+        self.assertEqual(self.run_learn("check").returncode, 0)
+        path.write_text(path.read_text().replace("64 ticks", "60 ticks"))
+        self.assertEqual(self.run_learn("check").returncode, 1)
+        self.assertIn("(unverified", self.hook())
+
+    def test_add_does_not_overwrite(self):
+        self.add()
+        self.see("branch-b")
+        self.assertEqual(self.add(source="other").returncode, 2)
+        text = (self.folder / "tick-rate.md").read_text()
+        self.assertIn("branch-b", text)
+
+    def test_slug_cannot_leave_the_folder(self):
+        (self.root / "private/secret.md").write_text("---\na: b\n---\nx\n")
+        self.assertEqual(self.run_learn("show", "../secret").returncode, 2)
+
+    def test_replaced_finding_stays_replaced(self):
+        self.add()
+        self.run_learn("replace", "tick-rate", "--owner-said", "wrong")
+        self.assertEqual(self.see("branch-b").returncode, 2)
+        again = self.run_learn(
+            "promote", "tick-rate", "--owner-said", "yes", "--early")
+        self.assertEqual(again.returncode, 2)
+
+    def test_replacement_must_exist_and_differ(self):
+        self.add()
+        for slug in ("missing", "tick-rate"):
+            result = self.run_learn(
+                "replace", "tick-rate", "--owner-said", "x", "--with", slug)
+            self.assertEqual(result.returncode, 2)
+
+    def test_separators_in_text_do_not_break_the_file(self):
+        self.add()
+        self.see("branch-b", evidence="a | b\n- c | d")
+        self.assertEqual(self.run_learn("check").returncode, 0)
+        self.assertIn("branch-b", self.run_learn("show", "tick-rate").stdout)
+
+    def test_who_and_where_are_required(self):
+        self.add()
+        for by, source in ((" ", "s"), ("x", " "), ("x", "-")):
+            result = self.run_learn(
+                "see", "tick-rate", "--by", by, "--source", source,
+                "--evidence", "e",
+            )
+            self.assertEqual(result.returncode, 2)
+
+    def test_check_flags_each_missing_part(self):
+        self.add()
+        path = self.folder / "tick-rate.md"
+        good = path.read_text()
+        for old, new in (("status: noted", "status: maybe"),
+                         ("summary: 64 ticks", "summary:"),
+                         ("paths: parser/src/**", "paths:"),
+                         ("| seen |", "| heard |")):
+            with self.subTest(new=new):
+                path.write_text(good.replace(old, new))
+                self.assertEqual(self.run_learn("check").returncode, 1)
+
+    def test_find_needs_every_word(self):
+        self.add()
+        self.assertIn("tick-rate", self.run_learn("find", "64").stdout)
+        self.assertEqual(self.run_learn("find", "64", "zebra").stdout, "")
+
+    def test_long_summary_is_cut_in_the_hook(self):
+        self.run_learn(
+            "add", "long", "--summary", "y" * 900, "--paths",
+            "parser/src/**", "--by", "a", "--source", "s", "--evidence", "e")
+        self.assertLess(len(self.hook()), 700)
 
     def test_unpromoted_confirmation_is_not_shown_as_confirmed(self):
         self.add()

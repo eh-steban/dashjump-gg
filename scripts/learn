@@ -33,6 +33,7 @@ import contextlib
 import datetime
 import fcntl
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -68,15 +69,33 @@ def find_root(start):
     return None
 
 
-def checkouts(home):
-    """This repository's own checkouts, as its git folder lists them. What
-    another folder says about itself is not evidence."""
-    git = home / ".git"
+def git_target(folder):
+    """The git folder that folder/.git names or is, or None."""
+    git = folder / ".git"
     if git.is_file():
         target = git.read_text().partition("gitdir:")[2].strip()
-        git = (home / target).resolve().parents[1]
+        return (folder / target).resolve()
+    return git.resolve() if git.is_dir() else None
+
+
+def ours(root, home):
+    """Whether root holds this repository's own findings.
+
+    Its git folder lists the checkouts; what another folder says about itself
+    is not evidence. And private/ must be the submodule: a branch that turned
+    it into plain files could otherwise bring its own findings.
+    """
+    git = git_target(home)
+    if git is None:
+        return False
+    if git.parent.name == "worktrees":
+        git = git.parents[1]
     listed = [p.read_text().strip() for p in git.glob("worktrees/*/gitdir")]
-    return {home, git.parent, *(Path(p).resolve().parent for p in listed)}
+    known = {home, git.parent, *(Path(p).resolve().parent for p in listed)}
+    module = git_target(root / "private")
+    return root in known and module is not None and (
+        module.is_relative_to(git) and module.parent.name == "modules"
+    )
 
 
 @contextlib.contextmanager
@@ -165,13 +184,26 @@ class Finding:
         return {plain(s[3]) for s in self.sightings if s[1] == "seen"}
 
     @property
+    def digest(self):
+        text = f"{self.summary}\n{self.body.strip()}"
+        return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+    @property
+    def confirmed(self):
+        """Promoted by the owner, and still saying what they promoted."""
+        rows = [s[3] for s in self.sightings if s[1] == "promoted"]
+        return self.status == "confirmed" and (
+            rows[-1:] == [f"review {self.digest}"]
+        )
+
+    @property
     def ready(self):
         return self.status == "noted" and len(self.sources) >= NEEDED
 
     def record(self, kind, by, source, evidence):
         for name, text in (("by", by), ("source", source),
                            ("evidence", evidence)):
-            if not one_line(text):
+            if not one_line(text) or (name == "source" and not plain(text)):
                 raise Problem(f"{name} is required")
         today = datetime.date.today().isoformat()
         row = [today, kind, one_line(by), one_line(source), one_line(evidence)]
@@ -184,9 +216,7 @@ class Finding:
         write(self.path, text)
 
     def label(self):
-        if self.status == "confirmed" and any(
-            s[1] == "promoted" for s in self.sightings
-        ):
+        if self.confirmed:
             return "confirmed"
         if self.status == "disputed":
             return "DISPUTED, check before relying on it"
@@ -254,6 +284,8 @@ def cmd_see(root, a):
 
 def cmd_dispute(root, a):
     finding = get(root, a.slug)
+    if finding.status == "replaced":
+        raise Problem(f"{a.slug} was already replaced")
     finding.record("disputed", a.by, a.source, a.evidence)
     finding.fields["status"] = "disputed"
     finding.save()
@@ -262,13 +294,16 @@ def cmd_dispute(root, a):
 
 def cmd_promote(root, a):
     finding = get(root, a.slug)
+    if finding.status == "replaced":
+        raise Problem(f"{a.slug} was replaced; add a new finding instead")
     if not (finding.ready or finding.status == "disputed" or a.early):
         raise Problem(
             f"{a.slug} is not waiting for review; --early if the owner "
             "wants it confirmed anyway"
         )
     finding.fields["status"] = "confirmed"
-    finding.record("promoted", "owner", "review", a.owner_said)
+    source = f"review {finding.digest}"
+    finding.record("promoted", "owner", source, a.owner_said)
     finding.save()
     print(f"confirmed {a.slug}; correct any doc that says otherwise")
 
@@ -329,10 +364,10 @@ def cmd_check(root, a):
             problems.append(f"{path.name}: no paths")
         if not f.sources:
             problems.append(f"{path.name}: no sighting")
-        if f.status == "confirmed" and not any(
-            s[1] == "promoted" for s in f.sightings
-        ):
-            problems.append(f"{path.name}: confirmed without the owner")
+        if f.status == "confirmed" and not f.confirmed:
+            problems.append(
+                f"{path.name}: confirmed without the owner, or changed since"
+            )
         for pattern in f.paths:
             fixed, wild, _ = re.split(r"([*?\[]|$)", pattern, maxsplit=1)
             base = fixed.rpartition("/")[0] if wild else fixed
@@ -349,7 +384,7 @@ def relevant(root, relative):
     for f in load_all(root, quiet=True):
         lengths = [len(p) for p in f.paths if matches(relative, p)]
         if f.status != "replaced" and lengths:
-            hits.append((f.status == "noted", -max(lengths), f.slug, f))
+            hits.append((not f.confirmed, -max(lengths), f.slug, f))
     return [h[3] for h in sorted(hits, key=lambda h: h[:3])]
 
 
@@ -362,7 +397,7 @@ def cmd_hook():
         # Findings go straight to the agent, so another repository's files
         # must not be able to supply them.
         home = find_root(Path(__file__).resolve().parent)
-        if root is None or home is None or root not in checkouts(home):
+        if root is None or home is None or not ours(root, home):
             return 0
         # Each agent has its own context, so each one is told once.
         who = f"{event.get('session_id', '')}-{event.get('agent_id', 'main')}"
