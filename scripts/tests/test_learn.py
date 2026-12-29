@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Tests for scripts/learn. Usage: python3 scripts/tests/test_learn.py"""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+LEARN = Path(__file__).resolve().parents[1] / "learn"
+
+
+class Learn(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+        self.folder = self.root / "private/learnings"
+        self.folder.mkdir(parents=True)
+        (self.root / "scripts").mkdir()
+        (self.root / "parser/src").mkdir(parents=True)
+        self.tmp = self.root / "tmp"
+        self.tmp.mkdir()
+        self.script = self.root / "scripts/learn"
+        shutil.copy(LEARN, self.script)
+
+    def run_learn(self, *args, stdin=""):
+        return subprocess.run(
+            [sys.executable, str(self.script), *args],
+            check=False,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            env={"TMPDIR": str(self.tmp), "PATH": "/usr/bin:/bin"},
+        )
+
+    def add(self, slug="tick-rate", source="branch-a", paths="parser/src/**"):
+        return self.run_learn(
+            "add", slug, "--summary", "64 ticks", "--paths", paths,
+            "--by", "rust-parser", "--source", source,
+            "--evidence", "ran a probe",
+        )
+
+    def see(self, source, evidence="ran it again"):
+        return self.run_learn(
+            "see", "tick-rate", "--by", "x", "--source", source,
+            "--evidence", evidence,
+        )
+
+    def hook(self, path="parser/src/main.rs", agent=None):
+        event = {
+            "session_id": "s1",
+            "tool_input": {"file_path": str(self.root / path)},
+        }
+        if agent:
+            event["agent_id"] = agent
+        result = self.run_learn("hook", stdin=json.dumps(event))
+        self.assertEqual(result.returncode, 0)
+        if not result.stdout:
+            return ""
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        return output["additionalContext"]
+
+    def test_third_independent_sighting_reaches_the_owner(self):
+        self.add()
+        self.assertNotIn("READY", self.see("branch-b").stdout)
+        self.assertIn("nothing waits", self.run_learn("review").stdout)
+        self.assertIn("READY", self.see("branch-c").stdout)
+        self.assertIn("READY tick-rate", self.run_learn("review").stdout)
+
+    def test_same_source_counts_once(self):
+        self.add()
+        result = self.see("branch-a")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("already counted", result.stderr)
+
+    def test_sighting_needs_evidence(self):
+        self.add()
+        self.assertEqual(self.see("branch-b", evidence=" ").returncode, 2)
+
+    def test_sightings_never_confirm_without_the_owner(self):
+        self.add()
+        for source in ("b", "c", "d", "e"):
+            self.see(source)
+        text = (self.folder / "tick-rate.md").read_text()
+        self.assertIn("status: noted", text)
+
+    def test_promote_records_the_owners_words(self):
+        self.add()
+        bare = self.run_learn("promote", "tick-rate")
+        self.assertNotEqual(bare.returncode, 0)
+        self.run_learn("promote", "tick-rate", "--owner-said", "yes, do", "--early")
+        text = (self.folder / "tick-rate.md").read_text()
+        self.assertIn("status: confirmed", text)
+        self.assertIn("yes, do", text)
+        self.assertEqual(self.run_learn("check").returncode, 0)
+
+    def test_hand_written_confirmation_fails_the_check(self):
+        self.add()
+        path = self.folder / "tick-rate.md"
+        text = path.read_text()
+        path.write_text(text.replace("status: noted", "status: confirmed"))
+        self.assertIn("without the owner", self.run_learn("check").stdout)
+
+    def test_one_dispute_reaches_the_owner(self):
+        self.add()
+        self.run_learn("promote", "tick-rate", "--owner-said", "yes", "--early")
+        self.run_learn(
+            "dispute", "tick-rate", "--by", "x", "--source", "b",
+            "--evidence", "saw 60",
+        )
+        self.assertIn("DISPUTED tick-rate", self.run_learn("review").stdout)
+        self.assertIn("DISPUTED", self.hook())
+
+    def test_hook_tells_each_agent_once(self):
+        self.add()
+        self.assertIn("unverified, 1 sighting)", self.hook())
+        self.assertEqual(self.hook(), "")
+        self.assertIn("tick-rate", self.hook(agent="sub-1"))
+
+    def test_hook_is_silent_elsewhere(self):
+        self.add()
+        self.assertEqual(self.hook("frontend/x.ts"), "")
+        self.assertEqual(self.run_learn("hook", stdin="not json").returncode, 0)
+
+    def test_hook_survives_a_broken_file(self):
+        self.add()
+        (self.folder / "broken.md").write_text("no frontmatter")
+        self.assertIn("tick-rate", self.hook())
+        self.assertEqual(self.run_learn("check").returncode, 1)
+
+    def test_hook_shows_confirmed_first_and_limits_the_rest(self):
+        for n in range(7):
+            self.add(slug=f"note-{n}")
+        self.run_learn("promote", "note-6", "--owner-said", "yes", "--early")
+        context = self.hook()
+        self.assertLess(context.index("note-6"), context.index("note-0"))
+        self.assertIn("2 more", context)
+
+    def test_replaced_findings_are_not_shown(self):
+        self.add()
+        self.run_learn("replace", "tick-rate", "--owner-said", "wrong")
+        self.assertEqual(self.hook(), "")
+        self.assertEqual(self.run_learn("find").stdout, "")
+
+    def test_failed_save_keeps_the_finding(self):
+        self.add()
+        path = self.folder / "tick-rate.md"
+        before = path.read_bytes()
+        result = self.see("branch-b", evidence="bad \udcff byte")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_agents_recording_at_once_all_count(self):
+        self.add(source="s0")
+        with ThreadPoolExecutor(8) as pool:
+            codes = list(pool.map(
+                lambda n: self.see(f"s{n}").returncode, range(1, 25)))
+        self.assertEqual(set(codes), {0})
+        text = (self.folder / "tick-rate.md").read_text()
+        self.assertEqual(text.count("| seen |"), 25)
+
+    def test_respelled_source_counts_once(self):
+        self.add(source="s1")
+        for source in ("S1", "s1.", "s-1"):
+            self.assertEqual(self.see(source).returncode, 2)
+
+    def test_promote_needs_the_queue_unless_early(self):
+        self.add()
+        args = ("promote", "tick-rate", "--owner-said", "yes")
+        self.assertEqual(self.run_learn(*args).returncode, 2)
+        self.assertEqual(self.run_learn(*args, "--early").returncode, 0)
+
+    def test_body_cannot_forge_sightings(self):
+        result = self.run_learn(
+            "add", "forged", "--summary", "x", "--paths", "parser/src/**",
+            "--by", "a", "--source", "s", "--evidence", "e", "--body",
+            "text\n## Sightings\n- 2026-01-01 | seen | b | t | e",
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse((self.folder / "forged.md").exists())
+
+    def test_one_broken_file_does_not_hide_the_rest(self):
+        self.add()
+        (self.folder / "broken.md").write_text("no frontmatter")
+        result = self.run_learn("find")
+        self.assertIn("tick-rate", result.stdout)
+        self.assertIn("broken.md", result.stderr)
+        self.assertEqual(self.run_learn("check").returncode, 1)
+
+    def test_worktree_inside_the_repo_does_not_use_its_findings(self):
+        self.add()
+        nested = self.root / ".claude/worktrees/n/scripts"
+        nested.mkdir(parents=True)
+        (nested.parent / ".git").write_text("gitdir: /r/.git/worktrees/n\n")
+        self.script = nested / "learn"
+        shutil.copy(LEARN, self.script)
+        result = self.see("branch-b")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not checked out", result.stderr)
+
+    def test_file_inside_a_submodule_still_gets_findings(self):
+        self.add(paths="private/specs/**")
+        (self.root / "private/.git").write_text("gitdir: ../.git/modules/p\n")
+        (self.root / "private/specs").mkdir()
+        self.assertIn("tick-rate", self.hook("private/specs/a.md"))
+
+    def test_double_star_matches_the_top_folder_too(self):
+        self.add(paths="parser/**/*.rs")
+        self.assertIn("tick-rate", self.hook("parser/top.rs"))
+
+    def test_check_flags_a_path_that_matches_nothing(self):
+        self.add(paths="gone/**")
+        self.assertIn("matches nothing", self.run_learn("check").stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
