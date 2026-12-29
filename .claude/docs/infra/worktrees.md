@@ -110,7 +110,7 @@ git add private
 git commit -m "chore: update private submodule after <branch>"
 ```
 
-`wt sync` rebases the private branch alongside the parent. `wt remove` stops, and removes nothing, while either tree has uncommitted work or `private/` has commits that were never pushed.
+`wt sync` rebases the private branch alongside the parent. `wt remove` stops, and removes nothing, while either tree has uncommitted work `private/` has commits or stashes that were never pushed, or a check cannot run. It does not look at ignored files: move any `.env` edits or replays you want to keep.
 
 ## Merge Workflow
 

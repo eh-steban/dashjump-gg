@@ -262,6 +262,53 @@ cmd_sync() {
   echo "Sync complete."
 }
 
+# Succeeds only when removing the worktree would lose nothing. Otherwise prints
+# what it found. A check that cannot run counts as unsaved work.
+find_unsaved() {
+  local dir="$1" private="$1/private" out git_dir tree
+
+  if [[ ! -e "${dir}/.git" ]]; then
+    echo "${dir} is not a git worktree, so it cannot be checked"
+    return 1
+  fi
+  git_dir=$(git -C "$dir" rev-parse --absolute-git-dir) || return 1
+
+  local trees=("$dir")
+  if [[ -e "${private}/.git" ]]; then
+    trees+=("$private")
+  elif [[ -d "${git_dir}/modules/private" ]] \
+    || { [[ -d "$private" ]] && [[ -n "$(ls -A "$private" || echo unreadable)" ]]; }; then
+    echo "${private} has lost its .git file, so it cannot be checked"
+    return 1
+  fi
+
+  for tree in "${trees[@]}"; do
+    out=$(git -C "$tree" status --porcelain) || return 1
+    if [[ -n "$out" ]]; then
+      echo "Uncommitted work in ${tree}"
+      return 1
+    fi
+  done
+
+  # Branches and stashes of the worktree itself live in the main repository and
+  # survive. Commits on no branch do not.
+  out=$(git -C "$dir" log --oneline -1 HEAD --not --branches --remotes --tags) || return 1
+  if [[ -n "$out" ]]; then
+    echo "Commits in ${dir} that are on no branch"
+    return 1
+  fi
+
+  # private/ keeps everything in the worktree's own git folder, so whatever was
+  # never pushed goes with it.
+  if [[ -e "${private}/.git" ]]; then
+    out=$(git -C "$private" log --oneline -1 --all HEAD --not --remotes) || return 1
+    if [[ -n "$out" ]]; then
+      echo "Commits or stashes in ${private} that were never pushed"
+      return 1
+    fi
+  fi
+}
+
 cmd_remove() {
   local name="${1:?Usage: wt remove <name>}"
   local dir="${PARENT_DIR}/${REPO_NAME}-${name}"
@@ -276,23 +323,10 @@ cmd_remove() {
     | grep -A3 "^worktree ${dir}$" \
     | grep "^branch " | sed 's|branch refs/heads/||') || branch=""
 
-  # The worktree's private/ keeps its commits inside the worktree's own git
-  # folder, so removing the worktree destroys any that were never pushed.
-  local tree unsaved=false
-  for tree in "$dir" "${dir}/private"; do
-    [[ -e "${tree}/.git" ]] || continue
-    if [[ -n "$(git -C "$tree" status --porcelain)" ]]; then
-      echo "Uncommitted work in ${tree}" >&2
-      unsaved=true
-    fi
-  done
-  if [[ -e "${dir}/private/.git" ]] \
-    && [[ -n "$(git -C "${dir}/private" log --oneline -1 --branches HEAD --not --remotes)" ]]; then
-    echo "Commits in ${dir}/private that were never pushed" >&2
-    unsaved=true
-  fi
-  if $unsaved; then
-    echo "Nothing was removed. Commit and push that work, or delete it yourself, then try again." >&2
+  local reason
+  if ! reason=$(find_unsaved "$dir"); then
+    printf '%s\n' "${reason:-Could not check ${dir}}" >&2
+    echo "Nothing was removed. Save that work, or delete it yourself, then try again." >&2
     exit 1
   fi
 
