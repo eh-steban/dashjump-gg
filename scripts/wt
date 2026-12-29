@@ -3,7 +3,7 @@
 # Usage: scripts/wt <command> [args]
 #
 # Commands:
-#   create <name> [branch] [--full]   create worktree + start stack; branch defaults to feature/<name>
+#   create <name> [branch] [--full]   create worktree + start stack; branch defaults to feat/<name>
 #   list                              show all worktrees with ports and Docker status
 #   start <name> [--full]             (re)start a stopped stack; --full includes parser
 #   stop <name>                       docker compose down (keeps postgres-data volume)
@@ -52,8 +52,8 @@ validate_branch_name() {
     return 0
   fi
   echo "Warning: '$branch' does not follow conventional-branch format."
-  echo "  Expected: <type>/<description>  (e.g. feature/my-work, fix/issue-42)"
-  echo "  Types: feature/, fix/, hotfix/, release/, chore/"
+  echo "  Expected: <type>/<description>  (e.g. feat/my-work, fix/issue-42)"
+  echo "  Types: feat/, fix/, hotfix/, release/, chore/"
 }
 
 # Returns the lowest available slot number by scanning sibling .env files
@@ -85,7 +85,7 @@ cmd_create() {
       *)      branch="$arg" ;;
     esac
   done
-  branch="${branch:-feature/${name}}"
+  branch="${branch:-feat/${name}}"
   validate_branch_name "$branch"
 
   local dir="${PARENT_DIR}/${REPO_NAME}-${name}"
@@ -222,6 +222,16 @@ cmd_start() {
   fi
 }
 
+cmd_exec() {
+  local name="${1:-}"; shift || true
+  local dir="${PARENT_DIR}/${REPO_NAME}-${name}"
+  if [[ -z "$name" || ! -d "$dir" || $# -lt 2 ]]; then
+    echo "Usage: scripts/wt exec <name> <service> <command...>" >&2
+    exit 1
+  fi
+  dc "$dir" exec "$@"
+}
+
 cmd_stop() {
   local name="${1:?Usage: wt stop <name>}"
   local dir="${PARENT_DIR}/${REPO_NAME}-${name}"
@@ -292,6 +302,7 @@ case "$CMD" in
   create) cmd_create "$@" ;;
   list)   cmd_list ;;
   start)  cmd_start "$@" ;;
+  exec)   cmd_exec "$@" ;;
   stop)   cmd_stop "$@" ;;
   sync)   cmd_sync "$@" ;;
   remove) cmd_remove "$@" ;;
@@ -299,9 +310,10 @@ case "$CMD" in
     echo "Usage: scripts/wt <command> [args]"
     echo ""
     echo "Commands:"
-    echo "  create <name> [branch] [--full]  create worktree + start stack (branch defaults to feature/<name>)"
+    echo "  create <name> [branch] [--full]  create worktree + start stack (branch defaults to feat/<name>)"
     echo "  list                             show all worktrees with ports and status"
     echo "  start <name> [--full]            (re)start a stopped stack"
+    echo "  exec <name> <service> <cmd...>   run a command in a running container"
     echo "  stop <name>                      docker compose down (keeps DB volume)"
     echo "  sync <name>                      rebase onto main + run migrations"
     echo "  remove <name>                    tear down stack, remove worktree + branch"
