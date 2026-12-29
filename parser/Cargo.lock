@@ -289,7 +289,7 @@ checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 [[package]]
 name = "dungers"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/dungers.git?rev=5e1e2aac76a027987911de3ef3d23ecfd992a7fb#5e1e2aac76a027987911de3ef3d23ecfd992a7fb"
+source = "git+https://github.com/blukai/mars.git?rev=5e1e2aac76a027987911de3ef3d23ecfd992a7fb#5e1e2aac76a027987911de3ef3d23ecfd992a7fb"
 dependencies = [
  "dungers_bitbuf",
  "dungers_charsor",
@@ -299,7 +299,7 @@ dependencies = [
 [[package]]
 name = "dungers_bitbuf"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/dungers.git?rev=5e1e2aac76a027987911de3ef3d23ecfd992a7fb#5e1e2aac76a027987911de3ef3d23ecfd992a7fb"
+source = "git+https://github.com/blukai/mars.git?rev=5e1e2aac76a027987911de3ef3d23ecfd992a7fb#5e1e2aac76a027987911de3ef3d23ecfd992a7fb"
 dependencies = [
  "bytemuck",
  "dungers_varint",
@@ -309,12 +309,12 @@ dependencies = [
 [[package]]
 name = "dungers_charsor"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/dungers.git?rev=5e1e2aac76a027987911de3ef3d23ecfd992a7fb#5e1e2aac76a027987911de3ef3d23ecfd992a7fb"
+source = "git+https://github.com/blukai/mars.git?rev=5e1e2aac76a027987911de3ef3d23ecfd992a7fb#5e1e2aac76a027987911de3ef3d23ecfd992a7fb"
 
 [[package]]
 name = "dungers_varint"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/dungers.git?rev=5e1e2aac76a027987911de3ef3d23ecfd992a7fb#5e1e2aac76a027987911de3ef3d23ecfd992a7fb"
+source = "git+https://github.com/blukai/mars.git?rev=5e1e2aac76a027987911de3ef3d23ecfd992a7fb#5e1e2aac76a027987911de3ef3d23ecfd992a7fb"
 dependencies = [
  "thiserror",
 ]
@@ -530,7 +530,7 @@ checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
 [[package]]
 name = "haste"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/haste.git#34a3a495d9414b865d47ce4513e1487cf2aef91c"
+source = "git+https://github.com/themixednuts/haste.git?rev=34a3a495d9414b865d47ce4513e1487cf2aef91c#34a3a495d9414b865d47ce4513e1487cf2aef91c"
 dependencies = [
  "haste_broadcast",
  "haste_core",
@@ -539,7 +539,7 @@ dependencies = [
 [[package]]
 name = "haste_broadcast"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/haste.git#34a3a495d9414b865d47ce4513e1487cf2aef91c"
+source = "git+https://github.com/themixednuts/haste.git?rev=34a3a495d9414b865d47ce4513e1487cf2aef91c#34a3a495d9414b865d47ce4513e1487cf2aef91c"
 dependencies = [
  "anyhow",
  "bytes",
@@ -558,7 +558,7 @@ dependencies = [
 [[package]]
 name = "haste_core"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/haste.git#34a3a495d9414b865d47ce4513e1487cf2aef91c"
+source = "git+https://github.com/themixednuts/haste.git?rev=34a3a495d9414b865d47ce4513e1487cf2aef91c#34a3a495d9414b865d47ce4513e1487cf2aef91c"
 dependencies = [
  "anyhow",
  "dungers",
@@ -576,7 +576,7 @@ dependencies = [
 [[package]]
 name = "haste_vartype"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/haste.git#34a3a495d9414b865d47ce4513e1487cf2aef91c"
+source = "git+https://github.com/themixednuts/haste.git?rev=34a3a495d9414b865d47ce4513e1487cf2aef91c#34a3a495d9414b865d47ce4513e1487cf2aef91c"
 dependencies = [
  "dungers",
  "thiserror",
@@ -2019,7 +2019,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 [[package]]
 name = "valveprotos"
 version = "0.0.0"
-source = "git+https://github.com/deadlock-api/valveprotos-rs.git?rev=9625c0784beca10634442ef11ede5f022ab186da#9625c0784beca10634442ef11ede5f022ab186da"
+source = "git+https://github.com/demofusion/valveprotos-rs.git?rev=9625c0784beca10634442ef11ede5f022ab186da#9625c0784beca10634442ef11ede5f022ab186da"
 dependencies = [
  "heck",
  "prost",
