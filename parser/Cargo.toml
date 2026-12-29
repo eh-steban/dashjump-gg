@@ -13,8 +13,9 @@ reqwest = { version = "0.12.22", features = ["json"] }
 tracing = "0.1.41"
 tracing-subscriber = "0.3.19"
 bzip2 = "0.6"
-# The deadlock-api organization removed its copies in 2026. These forks carry
-# the same commits, and a commit id is a hash of its content.
+# The deadlock-api organization removed its copies in 2026. GitHub still serves
+# the same commits through these forks, on none of their branches, so they can
+# vanish too. A commit id is a hash of its content, so what builds is unchanged.
 haste = { git = "https://github.com/themixednuts/haste.git", rev = "34a3a495d9414b865d47ce4513e1487cf2aef91c" }
 prost = "0.14.3"
 base64 = "0.22.1"
