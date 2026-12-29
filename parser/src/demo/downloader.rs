@@ -1,8 +1,8 @@
-use axum::{http::StatusCode, Json};
+use axum::{Json, http::StatusCode};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use tracing::{info, error};
+use tracing::{error, info};
 
 /// Download a demo file from URL if it doesn't already exist locally
 ///
@@ -38,7 +38,9 @@ pub async fn download_if_needed(
                 error!("[parse_demo] Failed to read bytes from response: {}", e);
                 return Err((
                     StatusCode::BAD_GATEWAY,
-                    Json(serde_json::json!({"error": format!("Failed to read bytes from response: {}", e)})),
+                    Json(
+                        serde_json::json!({"error": format!("Failed to read bytes from response: {}", e)}),
+                    ),
                 ));
             }
         },

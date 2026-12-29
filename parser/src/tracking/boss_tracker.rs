@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use haste::entities::{Entity, fkey_from_path};
-use tracing::error;
 use haste::parser::Context;
+use tracing::error;
 
 use crate::domain::BossSnapshot;
 use crate::entities::constants::{
@@ -41,6 +41,12 @@ pub struct BossTracker {
 }
 
 // NOTE: Boss type <=> hash name constant mapping
+impl Default for BossTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl BossTracker {
     pub fn new() -> Self {
         Self {
@@ -105,7 +111,7 @@ impl BossTracker {
         // Record initial health sample
         self.health_samples
             .entry(entity.index())
-            .or_insert_with(Vec::new)
+            .or_default()
             .push((current_time_s, health));
 
         self.bosses.insert(entity.index(), snapshot);
@@ -139,7 +145,7 @@ impl BossTracker {
         }
         self.health_samples
             .entry(entity_index)
-            .or_insert_with(Vec::new)
+            .or_default()
             .push((current_time_s, 0));
     }
 
@@ -180,10 +186,10 @@ impl BossTracker {
         if new_max_health <= 0 {
             return;
         }
-        if let Some(boss) = self.bosses.get_mut(&entity_index) {
-            if boss.max_health != new_max_health {
-                boss.max_health = new_max_health;
-            }
+        if let Some(boss) = self.bosses.get_mut(&entity_index)
+            && boss.max_health != new_max_health
+        {
+            boss.max_health = new_max_health;
         }
     }
 
@@ -199,7 +205,7 @@ impl BossTracker {
         }
         self.health_samples
             .entry(entity_index)
-            .or_insert_with(Vec::new)
+            .or_default()
             .push((current_time_s, health));
     }
 
@@ -221,7 +227,7 @@ impl BossTracker {
 
             self.health_samples
                 .entry(victim_entity_index)
-                .or_insert_with(Vec::new)
+                .or_default()
                 .push((current_time_s, health));
         }
 

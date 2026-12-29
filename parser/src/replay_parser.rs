@@ -19,9 +19,9 @@ use tracing::{debug, error, info, warn};
 
 use crate::domain::{DamageRecord, Player, PlayerPosition};
 // Note: CreepSnapshot, LaneCreepData etc. are used via CreepTracker::get_output()
-use crate::entities::constants::*;
 use crate::entities::constants::MAX_HEALTH_KEY;
 use crate::entities::constants::MID_BOSS_CLASS_ID;
+use crate::entities::constants::*;
 use crate::tracking::{BossTracker, CreepTracker, MidBossTracker, SinnerTracker};
 use crate::utils::{get_entity_position, get_steam_id32};
 
@@ -316,12 +316,9 @@ impl MyVisitor {
         let attacker_id = self.get_damage_entity_id(ctx, attacker);
         let victim_id = self.get_damage_entity_id(ctx, victim);
 
-        let victims_list = self
-            .damage_window
-            .entry(attacker_id)
-            .or_insert(HashMap::new());
+        let victims_list = self.damage_window.entry(attacker_id).or_default();
 
-        let victim_damage = victims_list.entry(victim_id).or_insert(Vec::new());
+        let victim_damage = victims_list.entry(victim_id).or_default();
 
         victim_damage.push(record);
 
@@ -345,11 +342,7 @@ impl MyVisitor {
     /// Valve. Emits an `error!` once per serializer hash per parse session so
     /// we can extend `resolve_attacker_to_player_slot` and re-parse affected
     /// replays to recover the missing Dealt events.
-    fn resolve_attacker_to_player_slot(
-        &mut self,
-        attacker: &Entity,
-        ctx: &Context,
-    ) -> Option<u32> {
+    fn resolve_attacker_to_player_slot(&mut self, attacker: &Entity, ctx: &Context) -> Option<u32> {
         if attacker.serializer_name_heq(CCITADELPLAYERPAWN_ENTITY) {
             return resolve_pawn_to_slot(attacker.index(), ctx);
         }
@@ -358,10 +351,7 @@ impl MyVisitor {
         let slot = resolve_pawn_to_slot(owner_idx, ctx);
         if slot.is_none() {
             let class_hash = attacker.serializer().serializer_name.hash;
-            if self
-                .warned_unresolvable_attacker_classes
-                .insert(class_hash)
-            {
+            if self.warned_unresolvable_attacker_classes.insert(class_hash) {
                 error!(
                     "[parse_replay] Owned NPC attacker could not be resolved to a player slot; \
                      Sinner Dealt event skipped for this class. \
@@ -395,14 +385,10 @@ fn resolve_pawn_to_slot(pawn_index: i32, ctx: &Context) -> Option<u32> {
     Some(slot)
 }
 
-
 impl Visitor for &mut MyVisitor {
     type Error = ParseError;
 
-    async fn on_tick_end(
-        &mut self,
-        ctx: &Context,
-    ) -> Result<(), ParseError> {
+    async fn on_tick_end(&mut self, ctx: &Context) -> Result<(), ParseError> {
         let next_window = (((1 + ctx.tick()) as f32) * ctx.tick_interval()).round() as u32;
         let this_window = ((ctx.tick() as f32) * ctx.tick_interval()).round() as u32;
 
@@ -414,7 +400,6 @@ impl Visitor for &mut MyVisitor {
         }
 
         if next_window != this_window {
-
             // Build per-second boss health and creep wave timelines using match-relative time
             // (0-indexed from match second 0, matching the player positions array)
             let match_window = this_window - self.match_start_time_s.unwrap();
@@ -430,7 +415,8 @@ impl Visitor for &mut MyVisitor {
                 // Empty damage for the skipped second
                 self.damage.push(HashMap::new());
                 // Carry forward boss health for the skipped second
-                self.boss_tracker.build_health_window(self.positions.len() as u32 - 1);
+                self.boss_tracker
+                    .build_health_window(self.positions.len() as u32 - 1);
             }
 
             self.boss_tracker.build_health_window(match_window);
@@ -504,10 +490,12 @@ impl Visitor for &mut MyVisitor {
         if hash == CNPC_MIDBOSS_ENTITY {
             match delta_header {
                 DeltaHeader::CREATE => {
-                    self.mid_boss_tracker.observe_entity(entity.index(), entity, true);
+                    self.mid_boss_tracker
+                        .observe_entity(entity.index(), entity, true);
                 }
                 DeltaHeader::UPDATE => {
-                    self.mid_boss_tracker.observe_entity(entity.index(), entity, false);
+                    self.mid_boss_tracker
+                        .observe_entity(entity.index(), entity, false);
                 }
                 _ => {}
             }
@@ -518,12 +506,8 @@ impl Visitor for &mut MyVisitor {
                 if self.boss_tracker.is_boss_entity(hash) {
                     let custom_id = self.get_custom_id(ctx, entity);
                     let match_time_s = self.current_match_second;
-                    self.boss_tracker.handle_boss_create(
-                        entity,
-                        custom_id,
-                        hash,
-                        match_time_s,
-                    );
+                    self.boss_tracker
+                        .handle_boss_create(entity, custom_id, hash, match_time_s);
                 }
                 // Only track creeps after match starts and once lane is assigned.
                 // Lane 0 means the entity exists but hasn't been assigned to a lane yet
@@ -571,9 +555,7 @@ impl Visitor for &mut MyVisitor {
                         );
                         return Ok(());
                     };
-                    let max_health: i32 = entity
-                        .get_value::<i32>(&MAX_HEALTH_KEY)
-                        .unwrap_or(500);
+                    let max_health: i32 = entity.get_value::<i32>(&MAX_HEALTH_KEY).unwrap_or(500);
                     let match_time_s = self.current_match_second;
                     self.sinner_tracker.handle_sinner_create(
                         entity.index(),
@@ -587,8 +569,7 @@ impl Visitor for &mut MyVisitor {
             }
             DeltaHeader::DELETE => {
                 let match_time_s = self.current_match_second;
-                self.boss_tracker
-                    .handle_boss_delete(entity, match_time_s);
+                self.boss_tracker.handle_boss_delete(entity, match_time_s);
                 if CreepTracker::is_creep_entity(hash) {
                     self.creep_tracker
                         .handle_creep_delete(entity.index(), match_time_s);
@@ -643,51 +624,50 @@ impl Visitor for &mut MyVisitor {
                         health,
                     );
                 }
-                if match_started && hash == CNPC_NEUTRAL_SINNERSSACRIFICE_ENTITY {
-                    if let Some(health) = entity.get_value::<i32>(&HEALTH_KEY) {
-                        let match_time_s = self.current_match_second;
-                        if let Some(attacker_entity_index) = self.sinner_tracker
-                            .handle_sinner_update(entity.index(), health, match_time_s)
-                        {
-                            // Death detected -- resolve attacker entity index to lobby player slot.
-                            // A6.5 defensive fallback: if the attacker is not a player pawn,
-                            // attempt m_hOwnerEntity resolution (handles potential Lil Helper case).
-                            let attacker_index = attacker_entity_index;
-                            let attacker_entity = ctx
-                                .entities()
-                                .and_then(|e| e.get(&attacker_index));
-                            let attacker_hash = attacker_entity
-                                .map(|e| e.serializer().serializer_name.hash);
+                if match_started
+                    && hash == CNPC_NEUTRAL_SINNERSSACRIFICE_ENTITY
+                    && let Some(health) = entity.get_value::<i32>(&HEALTH_KEY)
+                {
+                    let match_time_s = self.current_match_second;
+                    if let Some(attacker_entity_index) = self.sinner_tracker.handle_sinner_update(
+                        entity.index(),
+                        health,
+                        match_time_s,
+                    ) {
+                        // Death detected -- resolve attacker entity index to lobby player slot.
+                        // A6.5 defensive fallback: if the attacker is not a player pawn,
+                        // attempt m_hOwnerEntity resolution (handles potential Lil Helper case).
+                        let attacker_index = attacker_entity_index;
+                        let attacker_entity = ctx.entities().and_then(|e| e.get(&attacker_index));
+                        let attacker_hash =
+                            attacker_entity.map(|e| e.serializer().serializer_name.hash);
 
-                            let killer_slot = match attacker_hash {
-                                Some(h) if h == CCITADELPLAYERPAWN_ENTITY => {
-                                    // Normal path: attacker is a player pawn
-                                    resolve_pawn_to_slot(attacker_index, ctx)
-                                }
-                                Some(_) => {
-                                    // Defensive path: attacker is an NPC (e.g., possible Lil Helper)
-                                    // Try m_hOwnerEntity to find the owning player pawn
-                                    let owner_slot = attacker_entity
-                                        .and_then(|e| e.get_value::<u32>(&OWNER_ENTITY_KEY))
-                                        .map(|h| ehandle_to_index(h) as i32)
-                                        .and_then(|owner_idx| resolve_pawn_to_slot(owner_idx, ctx));
-                                    if owner_slot.is_none() {
-                                        warn!(
-                                            "[parse_replay] sinner death: non-pawn attacker index {} owner chain failed",
-                                            attacker_index
-                                        );
-                                    }
-                                    owner_slot
-                                }
-                                None => None,
-                            };
-
-                            if let Some(slot) = killer_slot {
-                                self.sinner_tracker.record_sinner_death_killer(
-                                    entity.index(),
-                                    slot,
-                                );
+                        let killer_slot = match attacker_hash {
+                            Some(h) if h == CCITADELPLAYERPAWN_ENTITY => {
+                                // Normal path: attacker is a player pawn
+                                resolve_pawn_to_slot(attacker_index, ctx)
                             }
+                            Some(_) => {
+                                // Defensive path: attacker is an NPC (e.g., possible Lil Helper)
+                                // Try m_hOwnerEntity to find the owning player pawn
+                                let owner_slot = attacker_entity
+                                    .and_then(|e| e.get_value::<u32>(&OWNER_ENTITY_KEY))
+                                    .map(ehandle_to_index)
+                                    .and_then(|owner_idx| resolve_pawn_to_slot(owner_idx, ctx));
+                                if owner_slot.is_none() {
+                                    warn!(
+                                        "[parse_replay] sinner death: non-pawn attacker index {} owner chain failed",
+                                        attacker_index
+                                    );
+                                }
+                                owner_slot
+                            }
+                            None => None,
+                        };
+
+                        if let Some(slot) = killer_slot {
+                            self.sinner_tracker
+                                .record_sinner_death_killer(entity.index(), slot);
                         }
                     }
                 }
@@ -729,17 +709,21 @@ impl Visitor for &mut MyVisitor {
             };
 
             // Victim is a boss -- record health sample.
-            if self.boss_tracker.is_boss_entity(victim.serializer().serializer_name.hash) {
-                self.boss_tracker.record_boss_damage(victim_idx, ctx, match_time_s)?;
+            if self
+                .boss_tracker
+                .is_boss_entity(victim.serializer().serializer_name.hash)
+            {
+                self.boss_tracker
+                    .record_boss_damage(victim_idx, ctx, match_time_s)?;
             }
 
             // Victim is the mid-boss -- record a health sample for fight window tracking.
-            if Some(victim_idx) == self.mid_boss_tracker.mid_boss_entity_index() {
-                if let Some(health) = victim.get_value::<i32>(&HEALTH_KEY) {
-                    let match_time_s_f = (ctx.tick() as f32 * ctx.tick_interval())
-                        - self.match_start_time_s.map(|s| s as f32).unwrap_or(0.0);
-                    self.mid_boss_tracker.record_damage(health, match_time_s_f);
-                }
+            if Some(victim_idx) == self.mid_boss_tracker.mid_boss_entity_index()
+                && let Some(health) = victim.get_value::<i32>(&HEALTH_KEY)
+            {
+                let match_time_s_f = (ctx.tick() as f32 * ctx.tick_interval())
+                    - self.match_start_time_s.map(|s| s as f32).unwrap_or(0.0);
+                self.mid_boss_tracker.record_damage(health, match_time_s_f);
             }
 
             // Victim is a sinner -- track last attacker for kill attribution, and append
@@ -749,12 +733,8 @@ impl Visitor for &mut MyVisitor {
             if self.sinner_tracker.is_tracked_sinner(victim_idx) {
                 self.sinner_tracker.record_damage(victim_idx, attacker_idx);
                 if let Some(slot) = self.resolve_attacker_to_player_slot(attacker, ctx) {
-                    self.sinner_tracker.record_dealt_event(
-                        victim_idx,
-                        slot,
-                        damage,
-                        match_time_s,
-                    );
+                    self.sinner_tracker
+                        .record_dealt_event(victim_idx, slot, damage, match_time_s);
                 }
             }
 
@@ -765,12 +745,8 @@ impl Visitor for &mut MyVisitor {
                 && victim.serializer_name_heq(CCITADELPLAYERPAWN_ENTITY)
                 && let Some(slot) = resolve_pawn_to_slot(victim_idx, ctx)
             {
-                self.sinner_tracker.record_retaliation(
-                    attacker_idx,
-                    slot,
-                    damage,
-                    match_time_s,
-                );
+                self.sinner_tracker
+                    .record_retaliation(attacker_idx, slot, damage, match_time_s);
             }
 
             let record = DamageRecord {
@@ -849,16 +825,15 @@ impl Visitor for &mut MyVisitor {
             let details_msg = CCitadelUserMsgPostMatchDetails::decode(data)?;
             if let Some(bytes) = details_msg.match_details {
                 let mut cursor = std::io::Cursor::new(bytes);
-                if let Ok(meta) = CMsgMatchMetaDataContentsPatched::decode(&mut cursor) {
-                    if let Some(match_info) = meta.match_info {
-                        if let Some(damage_matrix) = match_info.damage_matrix {
-                            debug!(
-                                "[parse_replay] PostMatch damage_matrix: dealers={} samples={}",
-                                damage_matrix.damage_dealers.len(),
-                                damage_matrix.sample_time_s.len()
-                            );
-                        }
-                    }
+                if let Ok(meta) = CMsgMatchMetaDataContentsPatched::decode(&mut cursor)
+                    && let Some(match_info) = meta.match_info
+                    && let Some(damage_matrix) = match_info.damage_matrix
+                {
+                    debug!(
+                        "[parse_replay] PostMatch damage_matrix: dealers={} samples={}",
+                        damage_matrix.damage_dealers.len(),
+                        damage_matrix.sample_time_s.len()
+                    );
                 }
             }
         }

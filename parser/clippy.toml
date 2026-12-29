@@ -1,0 +1,2 @@
+# The creep tracker takes one creep's state as plain values, ten with self.
+too-many-arguments-threshold = 10

@@ -83,7 +83,10 @@ fn test_create_on_recycled_index_clears_stale_attacker() {
 
     // Attacker state should be gone -- a damage from the new life should be needed
     let result = tracker.handle_sinner_update(100, 1, 200);
-    assert!(result.is_none(), "stale attacker from prior life should be cleared on CREATE");
+    assert!(
+        result.is_none(),
+        "stale attacker from prior life should be cleared on CREATE"
+    );
 }
 
 // ST-7: record_retaliation accumulates damage from multiple players into the correct snapshot

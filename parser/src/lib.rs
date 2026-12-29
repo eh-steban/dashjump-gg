@@ -1,11 +1,12 @@
-//! Library entry point -- exposes parse_replay for use by probe binaries.
+//! The parser as a library: the server in `main.rs` and the probes in `bin/` use it.
 
-mod config;
-mod demo;
-mod domain;
-mod entities;
-mod tracking;
-mod utils;
-mod replay_parser;
+pub mod config;
+pub mod demo;
+pub mod domain;
+pub mod entities;
+pub mod handlers;
+pub mod replay_parser;
+pub mod tracking;
+pub mod utils;
 
 pub use replay_parser::parse_replay;

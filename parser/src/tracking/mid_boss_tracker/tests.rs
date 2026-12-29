@@ -209,7 +209,10 @@ fn team_killed_sourced_from_rejuv_killing_team() {
     tracker.finalize();
 
     let kill = &tracker.kill_events[0];
-    assert_eq!(kill.team_killed, 2, "team_killed must come from rejuv.killing_team");
+    assert_eq!(
+        kill.team_killed, 2,
+        "team_killed must come from rejuv.killing_team"
+    );
     assert_eq!(kill.team_claimed, 2);
     assert_eq!(kill.rejuvs_by_team.get("2"), Some(&3));
     assert_eq!(kill.rejuvs_by_team.get("3"), Some(&0));
@@ -268,7 +271,10 @@ fn team_claimed_diverges_from_team_killed_on_2v1_steal() {
 
     let kill = &tracker.kill_events[0];
     assert_eq!(kill.team_killed, 2);
-    assert_eq!(kill.team_claimed, 3, "team with strict majority (2 of 3) wins");
+    assert_eq!(
+        kill.team_claimed, 3,
+        "team with strict majority (2 of 3) wins"
+    );
     assert_eq!(kill.rejuvs_by_team.get("2"), Some(&1));
     assert_eq!(kill.rejuvs_by_team.get("3"), Some(&2));
 }
@@ -290,7 +296,10 @@ fn non_grant_event_types_do_not_affect_team_claimed() {
 
     let kill = &tracker.kill_events[0];
     assert_eq!(kill.team_killed, 2);
-    assert_eq!(kill.team_claimed, 2, "no grants -> fallback to killing team");
+    assert_eq!(
+        kill.team_claimed, 2,
+        "no grants -> fallback to killing team"
+    );
     assert_eq!(kill.rejuvs_by_team.get("2"), Some(&0));
     assert_eq!(kill.rejuvs_by_team.get("3"), Some(&0));
 }
@@ -313,7 +322,10 @@ fn rejuv_events_before_last_damage_anchor_not_attributed() {
     tracker.finalize();
 
     let kill = &tracker.kill_events[0];
-    assert_eq!(kill.team_killed, 0, "no rejuv inside window -> no killing team");
+    assert_eq!(
+        kill.team_killed, 0,
+        "no rejuv inside window -> no killing team"
+    );
     assert_eq!(kill.rejuvs_by_team.get("3"), Some(&0));
 }
 
@@ -418,7 +430,11 @@ fn fight_window_stays_open_at_exact_gap_boundary() {
     tracker.record_damage(9000, 70.0);
 
     assert!(tracker.open_window.is_some());
-    assert_eq!(tracker.fight_windows.len(), 0, "window should remain open at exact 5.0s boundary");
+    assert_eq!(
+        tracker.fight_windows.len(),
+        0,
+        "window should remain open at exact 5.0s boundary"
+    );
     let window = tracker.open_window.as_ref().expect("window should be open");
     assert_eq!(window.health_samples.len(), 2);
 }
@@ -431,7 +447,11 @@ fn fight_window_closes_just_past_gap_boundary() {
     // 5.001s later -- should close the window
     tracker.record_damage(9000, 70.001);
 
-    assert_eq!(tracker.fight_windows.len(), 1, "old window should be closed");
+    assert_eq!(
+        tracker.fight_windows.len(),
+        1,
+        "old window should be closed"
+    );
     assert!(tracker.open_window.is_some(), "new window should be open");
 }
 
@@ -459,8 +479,14 @@ fn fight_window_across_spawn_cycles_has_correct_spawn_cycle() {
     assert_eq!(data.fight_windows.len(), 2);
     assert_eq!(data.fight_windows[0].spawn_cycle, 1);
     assert_eq!(data.fight_windows[1].spawn_cycle, 2);
-    assert_eq!(data.fight_windows[0].health_at_end, 0, "first kill closes window at 0");
-    assert_eq!(data.fight_windows[1].health_at_end, 0, "second kill closes window at 0");
+    assert_eq!(
+        data.fight_windows[0].health_at_end, 0,
+        "first kill closes window at 0"
+    );
+    assert_eq!(
+        data.fight_windows[1].health_at_end, 0,
+        "second kill closes window at 0"
+    );
 }
 
 // =========================================================================
