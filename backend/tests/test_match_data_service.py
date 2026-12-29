@@ -34,8 +34,9 @@ def test_transform_passes_mid_boss_through_unchanged():
     """
     mid_boss = MidBossData(
         boss_name_hash="11298616958347856125",
-        max_health=14950,
-        spawn_events=[MidBossSpawnEvent(spawn_cycle=1, spawn_time_s=600.0)],
+        spawn_events=[
+            MidBossSpawnEvent(spawn_cycle=1, spawn_time_s=600.0, max_health=14950)
+        ],
         kill_events=[
             MidBossKillEvent(
                 spawn_cycle=1,

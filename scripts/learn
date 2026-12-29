@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""learn -- what agents found out, kept where the next agent will see it.
+
+One Markdown file per finding in private/learnings/. Agents record and
+corroborate; only the owner promotes. The tool cannot tell who is typing, so
+that rests on agents quoting the owner's real words.
+
+  noted      seen at least once; shown to agents as unverified
+  confirmed  promoted by the owner; shown as fact
+  disputed   an agent found evidence against it; waits for the owner
+  replaced   superseded; no longer shown
+
+Three sightings from different sources (a source is a branch, story, or run)
+put a noted finding in the owner's review queue. So does one dispute.
+
+  learn find [words]        list findings, or those matching every word
+  learn show SLUG
+  learn add SLUG --summary S --paths GLOBS --by AGENT --source SRC --evidence E
+  learn see SLUG --by AGENT --source SRC --evidence E      saw it too
+  learn dispute SLUG --by AGENT --source SRC --evidence E  saw otherwise
+  learn review              what waits for the owner
+  learn promote SLUG --owner-said "WORDS" [--early]
+  learn replace SLUG --owner-said "WORDS" [--with SLUG]
+  learn check               validate every file
+  learn hook                PostToolUse hook: findings about the file just used
+
+A sighting needs its own evidence: what was run or read, and what it showed.
+Agreeing with a note because you read it is not a sighting.
+"""
+
+import argparse
+import contextlib
+import datetime
+import fcntl
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+NEEDED = 3
+SHOWN = 5
+LONGEST = 300
+STATUSES = ("noted", "confirmed", "disputed", "replaced")
+FOLDER = Path("private/learnings")
+WRITES = ("add", "see", "dispute", "promote", "replace")
+SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+HEAD = "## Sightings"
+
+
+class Problem(Exception):
+    pass
+
+
+def find_root(start):
+    """The checkout that holds start, or None. Never an enclosing one: a
+    worktree inside the repo must not use the main checkout's findings."""
+    for folder in (start, *start.parents):
+        if (folder / FOLDER).is_dir():
+            return folder
+        git = folder / ".git"
+        if git.is_dir() or (
+            git.is_file() and "/modules/" not in git.read_text()
+        ):
+            return None
+    return None
+
+
+def git_target(folder):
+    """The git folder that folder/.git names or is, or None."""
+    git = folder / ".git"
+    if git.is_file():
+        target = git.read_text().partition("gitdir:")[2].strip()
+        return (folder / target).resolve()
+    return git.resolve() if git.is_dir() else None
+
+
+def ours(root, home):
+    """Whether root holds this repository's own findings.
+
+    Its git folder lists the checkouts; what another folder says about itself
+    is not evidence. private/ must point at the submodule's git folder. That
+    does not guard against a hostile branch, which could change this script.
+    """
+    git = git_target(home)
+    if git is None:
+        return False
+    if git.parent.name == "worktrees":
+        git = git.parents[1]
+    listed = [p.read_text().strip() for p in git.glob("worktrees/*/gitdir")]
+    known = {home, git.parent, *(Path(p).resolve().parent for p in listed)}
+    module = git_target(root / "private")
+    return root in known and module is not None and (
+        module.is_relative_to(git) and module.parent.name == "modules"
+    )
+
+
+@contextlib.contextmanager
+def locked(root):
+    """One writer at a time, so no agent's sighting overwrites another's."""
+    handle = os.open(root / FOLDER, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)
+
+
+def write(path, text):
+    """Replaces the file whole, so a failed write leaves the old one."""
+    try:
+        data = text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise Problem("the text holds characters that are not valid") from None
+    part = path.with_name(f".{path.name}.part")
+    part.write_bytes(data)
+    os.replace(part, path)
+
+
+def one_line(text):
+    return re.sub(r"\s+", " ", text.replace("|", "/")).strip()
+
+
+def plain(source):
+    """A source without case or punctuation, so a respelling is no new one."""
+    return re.sub(r"[\W_]+", "", source.casefold())
+
+
+def matches(relative, pattern):
+    # In a glob, "a/**/b" also means "a/b"; fnmatch alone wants both slashes.
+    return any(
+        fnmatch.fnmatch(relative, p)
+        for p in (pattern, pattern.replace("**/", ""))
+    )
+
+
+class Finding:
+    def __init__(self, path):
+        self.path = path
+        self.slug = path.stem
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            raise Problem(f"{path.name}: not UTF-8") from None
+        match = re.match(r"---\n(.*?)\n---\n(.*)", text, re.DOTALL)
+        if not match:
+            raise Problem(f"{path.name}: no frontmatter")
+        self.fields = {}
+        for line in match[1].splitlines():
+            key, colon, value = line.partition(":")
+            if not colon:
+                raise Problem(f"{path.name}: bad frontmatter line: {line}")
+            self.fields[key.strip()] = value.strip()
+        self.body, tail = match[2], ""
+        if f"\n{HEAD}\n" in match[2]:
+            self.body, _, tail = match[2].rpartition(f"\n{HEAD}\n")
+        self.sightings = []
+        for line in tail.splitlines():
+            if not line.startswith("- "):
+                continue
+            parts = [p.strip() for p in line[2:].split("|")]
+            if len(parts) != 5:
+                raise Problem(f"{path.name}: bad sighting: {line}")
+            self.sightings.append(parts)
+
+    @property
+    def status(self):
+        return self.fields.get("status", "")
+
+    @property
+    def summary(self):
+        return self.fields.get("summary", "")
+
+    @property
+    def paths(self):
+        globs = self.fields.get("paths", "").split(",")
+        return [g.strip() for g in globs if g.strip()]
+
+    @property
+    def sources(self):
+        return {plain(s[3]) for s in self.sightings if s[1] == "seen"}
+
+    @property
+    def digest(self):
+        text = f"{self.summary}\n{self.paths}\n{self.body.strip()}"
+        return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+    @property
+    def confirmed(self):
+        """Promoted by the owner, and still saying what they promoted."""
+        rows = [s[3] for s in self.sightings if s[1] == "promoted"]
+        return self.status == "confirmed" and (
+            rows[-1:] == [f"review {self.digest}"]
+        )
+
+    @property
+    def ready(self):
+        return self.status == "noted" and len(self.sources) >= NEEDED
+
+    def record(self, kind, by, source, evidence):
+        for name, text in (("by", by), ("source", source),
+                           ("evidence", evidence)):
+            if not one_line(text) or (name == "source" and not plain(text)):
+                raise Problem(f"{name} is required")
+        today = datetime.date.today().isoformat()
+        row = [today, kind, one_line(by), one_line(source), one_line(evidence)]
+        self.sightings.append(row)
+
+    def save(self):
+        head = "\n".join(f"{k}: {v}" for k, v in self.fields.items())
+        rows = "\n".join("- " + " | ".join(s) for s in self.sightings)
+        text = f"---\n{head}\n---\n{self.body.rstrip()}\n\n{HEAD}\n\n{rows}\n"
+        write(self.path, text)
+
+    def label(self):
+        if self.confirmed:
+            return "confirmed"
+        if self.status == "disputed":
+            return "DISPUTED, check before relying on it"
+        count = len(self.sources)
+        return f"unverified, {count} sighting{'' if count == 1 else 's'}"
+
+
+def load_all(root, quiet=False):
+    found = []
+    for path in sorted((root / FOLDER).glob("*.md")):
+        if path.name == "README.md":
+            continue
+        try:
+            found.append(Finding(path))
+        except (Problem, OSError) as error:
+            if not quiet:
+                print(f"learn: skipped {error}", file=sys.stderr)
+    return found
+
+
+def get(root, slug):
+    path = root / FOLDER / f"{slug}.md"
+    if not SLUG.match(slug) or not path.is_file():
+        raise Problem(f"no finding named {slug}; try: learn find")
+    return Finding(path)
+
+
+def cmd_add(root, a):
+    if not SLUG.match(a.slug):
+        raise Problem("a slug is lowercase words joined by hyphens")
+    path = root / FOLDER / f"{a.slug}.md"
+    if path.exists():
+        raise Problem(f"{a.slug} exists; use `learn see` or `learn dispute`")
+    for name in ("summary", "paths"):
+        if not one_line(getattr(a, name)):
+            raise Problem(f"{name} is required")
+    body = (a.body or a.summary).strip()
+    if HEAD in body.splitlines():
+        raise Problem(f"the body cannot hold the heading {HEAD!r}")
+    finding = Finding.__new__(Finding)
+    finding.path, finding.slug, finding.sightings = path, a.slug, []
+    finding.fields = {
+        "summary": one_line(a.summary),
+        "status": "noted",
+        "paths": one_line(a.paths),
+    }
+    finding.body = f"# {a.slug}\n\n{body}"
+    finding.record("seen", a.by, a.source, a.evidence)
+    finding.save()
+    print(f"noted {a.slug}")
+
+
+def cmd_see(root, a):
+    finding = get(root, a.slug)
+    if finding.status == "replaced":
+        raise Problem(f"{a.slug} was replaced; read it before reviving it")
+    if plain(a.source) in finding.sources:
+        raise Problem(f"{a.source} already counted; give a new source")
+    finding.record("seen", a.by, a.source, a.evidence)
+    finding.save()
+    print(f"{a.slug}: {len(finding.sources)} sightings")
+    if finding.ready:
+        print("READY: tell the owner it waits for review (`learn review`)")
+
+
+def cmd_dispute(root, a):
+    finding = get(root, a.slug)
+    if finding.status == "replaced":
+        raise Problem(f"{a.slug} was already replaced")
+    finding.record("disputed", a.by, a.source, a.evidence)
+    finding.fields["status"] = "disputed"
+    finding.save()
+    print(f"{a.slug} is disputed; tell the owner (`learn review`)")
+
+
+def cmd_promote(root, a):
+    finding = get(root, a.slug)
+    if finding.status == "replaced":
+        raise Problem(f"{a.slug} was replaced; add a new finding instead")
+    if not (finding.ready or finding.status == "disputed" or a.early):
+        raise Problem(
+            f"{a.slug} is not waiting for review; --early if the owner "
+            "wants it confirmed anyway"
+        )
+    finding.fields["status"] = "confirmed"
+    source = f"review {finding.digest}"
+    finding.record("promoted", "owner", source, a.owner_said)
+    finding.save()
+    print(f"confirmed {a.slug}; correct any doc that says otherwise")
+
+
+def cmd_replace(root, a):
+    finding = get(root, a.slug)
+    if a.successor == a.slug:
+        raise Problem("a finding cannot replace itself")
+    if a.successor:
+        get(root, a.successor)
+        finding.fields["replaced-by"] = a.successor
+    finding.fields["status"] = "replaced"
+    finding.record("replaced", "owner", "review", a.owner_said)
+    finding.save()
+    print(f"replaced {a.slug}")
+
+
+def cmd_find(root, a):
+    words = [w.lower() for w in a.words]
+    for f in load_all(root):
+        text = f"{f.slug} {f.summary} {f.body}".lower()
+        if f.status != "replaced" and all(w in text for w in words):
+            print(f"{f.slug} ({f.label()})\n    {f.summary}")
+
+
+def cmd_show(root, a):
+    print(get(root, a.slug).path.read_text(encoding="utf-8"))
+
+
+def cmd_review(root, a):
+    waiting = [f for f in load_all(root) if f.ready or f.status == "disputed"]
+    if not waiting:
+        print("nothing waits for the owner")
+    for f in waiting:
+        print(f"{'DISPUTED' if f.status == 'disputed' else 'READY'} {f.slug}")
+        print(f"  {f.summary}")
+        for date, kind, by, source, evidence in f.sightings:
+            print(f"  - {date} {kind} by {by} ({source}): {evidence}")
+
+
+def cmd_check(root, a):
+    problems = []
+    for path in sorted((root / FOLDER).glob("*.md")):
+        if path.name == "README.md":
+            continue
+        try:
+            f = Finding(path)
+        except Problem as error:
+            problems.append(str(error))
+            continue
+        if not SLUG.match(f.slug):
+            problems.append(f"{path.name}: bad file name")
+        if f.status not in STATUSES:
+            problems.append(f"{path.name}: unknown status {f.status!r}")
+        if not f.summary:
+            problems.append(f"{path.name}: no summary")
+        if not f.paths:
+            problems.append(f"{path.name}: no paths")
+        if not f.sources:
+            problems.append(f"{path.name}: no sighting")
+        if f.status == "confirmed" and not f.confirmed:
+            problems.append(
+                f"{path.name}: confirmed without the owner, or changed since"
+            )
+        for pattern in f.paths:
+            fixed, wild, _ = re.split(r"([*?\[]|$)", pattern, maxsplit=1)
+            base = fixed.rpartition("/")[0] if wild else fixed
+            if f.status != "replaced" and (
+                pattern.endswith("/") or not (root / base).exists()
+            ):
+                problems.append(f"{path.name}: path matches nothing: {pattern}")
+    print("\n".join(problems) or "ok")
+    return 1 if problems else 0
+
+
+def relevant(root, relative):
+    hits = []
+    for f in load_all(root, quiet=True):
+        lengths = [len(p) for p in f.paths if matches(relative, p)]
+        if f.status != "replaced" and lengths:
+            hits.append((not f.confirmed, -max(lengths), f.slug, f))
+    return [h[3] for h in sorted(hits, key=lambda h: h[:3])]
+
+
+def cmd_hook():
+    """Never fails: a hook must not stand between an agent and its work."""
+    try:
+        event = json.load(sys.stdin)
+        used = Path(event["tool_input"]["file_path"]).resolve()
+        root = find_root(used.parent)
+        # Findings go straight to the agent, so another repository's files
+        # must not be able to supply them.
+        home = find_root(Path(__file__).resolve().parent)
+        if root is None or home is None or not ours(root, home):
+            return 0
+        # Each agent has its own context, so each one is told once.
+        who = f"{event.get('session_id', '')}-{event.get('agent_id', 'main')}"
+        folder = Path(tempfile.gettempdir()) / f"learn-{os.getuid()}"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        state = folder / re.sub(r"[^A-Za-z0-9_-]", "_", who)
+        told = set(state.read_text().split()) if state.exists() else set()
+        relative = used.relative_to(root).as_posix()
+        new = [f for f in relevant(root, relative) if f.slug not in told]
+        if not new:
+            return 0
+        shown = new[:SHOWN]
+        lines = [f"Earlier findings about {relative} (private/learnings/):"]
+        lines += [f"- {f.slug} ({f.label()}): {f.summary[:LONGEST]}"
+                  for f in shown]
+        if len(new) > SHOWN:
+            more = len(new) - SHOWN
+            lines.append(f"- {more} more: scripts/learn find <words>")
+        lines.append(
+            "Details: scripts/learn show <slug>. If your own work confirms or "
+            "contradicts one, report it with your evidence."
+        )
+        context = {
+            "hookEventName": "PostToolUse",
+            "additionalContext": "\n".join(lines),
+        }
+        told |= {f.slug for f in shown}
+        state.write_text("\n".join(sorted(told)))
+        print(json.dumps({"hookSpecificOutput": context}))
+    except Exception:
+        return 0
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    find = sub.add_parser("find")
+    find.add_argument("words", nargs="*")
+    for name in ("review", "check", "hook"):
+        sub.add_parser(name)
+    sub.add_parser("show").add_argument("slug")
+    for name in ("add", "see", "dispute"):
+        p = sub.add_parser(name)
+        p.add_argument("slug")
+        for flag in ("--by", "--source", "--evidence"):
+            p.add_argument(flag, required=True)
+        if name == "add":
+            p.add_argument("--summary", required=True)
+            p.add_argument("--paths", required=True, help="globs, by comma")
+            p.add_argument("--body", help="detail beyond the summary")
+    for name in ("promote", "replace"):
+        p = sub.add_parser(name)
+        p.add_argument("slug")
+        p.add_argument("--owner-said", required=True, help="their words")
+        if name == "promote":
+            p.add_argument("--early", action="store_true",
+                           help="before three sightings")
+        else:
+            p.add_argument("--with", dest="successor")
+    a = parser.parse_args()
+    if a.command == "hook":
+        return cmd_hook()
+    root = find_root(Path(__file__).resolve().parent)
+    if root is None:
+        message = "learn: private/learnings/ is not checked out here"
+        print(message, file=sys.stderr)
+        return 2
+    try:
+        with locked(root) if a.command in WRITES else contextlib.nullcontext():
+            return globals()[f"cmd_{a.command}"](root, a) or 0
+    except Problem as error:
+        print(f"learn: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

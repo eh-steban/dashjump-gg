@@ -106,7 +106,10 @@ impl CreepTracker {
         life_state: u8,
         health: i32,
     ) {
-        if matches!(npc_state, NPC_STATE_INERT | NPC_STATE_INIT | NPC_STATE_INVALID) {
+        if matches!(
+            npc_state,
+            NPC_STATE_INERT | NPC_STATE_INIT | NPC_STATE_INVALID
+        ) {
             debug!(
                 "[creep_tracker] CREATE entity={} -- npc_state={} (inactive), skipping registration",
                 entity_index, npc_state
@@ -176,17 +179,17 @@ impl CreepTracker {
             .filter(|c| c.wave_id == dying_wave_id)
             .count();
 
-        if alive_in_wave == 0 {
-            if let Some(meta) = self.wave_meta.get_mut(&dying_wave_id) {
-                meta.last_death_sec = Some(match_sec);
-                meta.last_death_x = Some(dying_x);
-                meta.last_death_y = Some(dying_y);
+        if alive_in_wave == 0
+            && let Some(meta) = self.wave_meta.get_mut(&dying_wave_id)
+        {
+            meta.last_death_sec = Some(match_sec);
+            meta.last_death_x = Some(dying_x);
+            meta.last_death_y = Some(dying_y);
 
-                debug!(
-                    "[creep_tracker] Wave {} fully dead at sec={} pos=({:.0},{:.0})",
-                    dying_wave_id, match_sec, dying_x, dying_y
-                );
-            }
+            debug!(
+                "[creep_tracker] Wave {} fully dead at sec={} pos=({:.0},{:.0})",
+                dying_wave_id, match_sec, dying_x, dying_y
+            );
         }
     }
 
@@ -237,16 +240,16 @@ impl CreepTracker {
                     .filter(|c| c.entity_index != entity_index && c.wave_id == old_wave_id)
                     .count();
 
-                if alive_in_wave == 0 {
-                    if let Some(meta) = self.wave_meta.get_mut(&old_wave_id) {
-                        meta.last_death_sec = Some(match_sec);
-                        meta.last_death_x = Some(x);
-                        meta.last_death_y = Some(y);
-                        debug!(
-                            "[creep_tracker] Wave {} fully recycled (DEAD->ALIVE) at sec={} pos=({:.0},{:.0})",
-                            old_wave_id, match_sec, x, y
-                        );
-                    }
+                if alive_in_wave == 0
+                    && let Some(meta) = self.wave_meta.get_mut(&old_wave_id)
+                {
+                    meta.last_death_sec = Some(match_sec);
+                    meta.last_death_x = Some(x);
+                    meta.last_death_y = Some(y);
+                    debug!(
+                        "[creep_tracker] Wave {} fully recycled (DEAD->ALIVE) at sec={} pos=({:.0},{:.0})",
+                        old_wave_id, match_sec, x, y
+                    );
                 }
 
                 // Assign a new wave for the recycled entity. `assign_wave` mutably borrows self,
@@ -285,7 +288,12 @@ impl CreepTracker {
                     );
                 }
             }
-        } else if lane != 0 && !matches!(npc_state, NPC_STATE_INERT | NPC_STATE_INIT | NPC_STATE_INVALID) {
+        } else if lane != 0
+            && !matches!(
+                npc_state,
+                NPC_STATE_INERT | NPC_STATE_INIT | NPC_STATE_INVALID
+            )
+        {
             // Creep entered interest scope without a preceding CREATE -- treat as late create.
             // Only register if lane is assigned and npc_state is active; lane=0 or INERT means
             // the entity is still pre-spawn or recycling and should not be tracked yet.
@@ -293,7 +301,17 @@ impl CreepTracker {
                 "[creep_tracker] UPDATE entity={} not in active_creeps -- treating as late CREATE (lane={} npc_state={})",
                 entity_index, lane, npc_state
             );
-            self.handle_creep_create(entity_index, lane, team, x, y, match_sec, npc_state, life_state, health);
+            self.handle_creep_create(
+                entity_index,
+                lane,
+                team,
+                x,
+                y,
+                match_sec,
+                npc_state,
+                life_state,
+                health,
+            );
         } else {
             debug!(
                 "[creep_tracker] UPDATE entity={} not in active_creeps -- skipping (lane={} npc_state={})",
@@ -345,7 +363,17 @@ impl CreepTracker {
         for entity_index in &active_indices {
             let (lane, team, x, y, wave_id, life_state, npc_state, is_cage, health) = {
                 let c = &self.active_creeps[entity_index];
-                (c.lane, c.team, c.x, c.y, c.wave_id.clone(), c.life_state, c.npc_state, c.is_cage, c.health)
+                (
+                    c.lane,
+                    c.team,
+                    c.x,
+                    c.y,
+                    c.wave_id.clone(),
+                    c.life_state,
+                    c.npc_state,
+                    c.is_cage,
+                    c.health,
+                )
             };
 
             // Emit a snapshot only when the creep is confirmed active in lane (whitelist).
@@ -363,7 +391,10 @@ impl CreepTracker {
             // updates to LIFE_DEAD (~30 seconds later when the entity slot is recycled).
             let is_active = life_state == LIFE_ALIVE
                 && health > 0
-                && matches!(npc_state, NPC_STATE_IDLE | NPC_STATE_ALERT | NPC_STATE_COMBAT | NPC_STATE_INERT);
+                && matches!(
+                    npc_state,
+                    NPC_STATE_IDLE | NPC_STATE_ALERT | NPC_STATE_COMBAT | NPC_STATE_INERT
+                );
             let entry = if !is_active {
                 None
             } else {
@@ -418,8 +449,7 @@ impl CreepTracker {
     /// excluded to prevent downstream consumers from encountering wave IDs they cannot resolve.
     pub fn get_output(&self) -> LaneCreepData {
         // Collect all wave IDs referenced by at least one non-null snapshot.
-        let mut live_wave_ids: std::collections::HashSet<&str> =
-            std::collections::HashSet::new();
+        let mut live_wave_ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for timeline in self.creep_timelines.values() {
             for snap in timeline.iter().flatten() {
                 live_wave_ids.insert(snap.wave_id.as_str());
@@ -486,12 +516,16 @@ impl CreepTracker {
     /// (18 s) so they can look back and join the cage wave that preceded them by 13-15 s.
     fn assign_wave(&mut self, lane: i32, team: u32, current_sec: u32, is_cage: bool) -> String {
         let key = (lane, team);
-        let window = if is_cage { CAGE_GROUPING_WINDOW_S } else { REAL_CREEP_GROUPING_WINDOW_S };
+        let window = if is_cage {
+            CAGE_GROUPING_WINDOW_S
+        } else {
+            REAL_CREEP_GROUPING_WINDOW_S
+        };
 
-        if let Some((last_sec, wave_id)) = self.wave_last_spawn.get(&key) {
-            if current_sec.saturating_sub(*last_sec) <= window {
-                return wave_id.clone();
-            }
+        if let Some((last_sec, wave_id)) = self.wave_last_spawn.get(&key)
+            && current_sec.saturating_sub(*last_sec) <= window
+        {
+            return wave_id.clone();
         }
 
         // New wave

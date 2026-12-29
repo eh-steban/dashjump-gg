@@ -16,6 +16,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
+      - run: npx tsc --noEmit
+        working-directory: frontend
       - run: npm run build
         working-directory: frontend
       # TODO: Browser tests require Playwright setup
@@ -50,20 +52,46 @@ jobs:
         working-directory: backend
       - run: mypy app/
         working-directory: backend
-      - run: pytest
+      # The tests read the example settings. The key must be well formed, so it
+      # is made per run.
+      - run: cp .env.example .env
         working-directory: backend
+      - run: >-
+          FERNET_SECRET_KEY=$(python -c
+          "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+          pytest
+        working-directory: backend
+
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # private/ must stay a pointer to the private repository.
+      - run: git ls-files -s private | grep -q '^160000 [0-9a-f]* 0.private$'
+      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --no-banner --log-opts="origin/main..HEAD"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python3 scripts/tests/test_learn.py
+      - run: python3 scripts/tests/test_wt.py
 
   parser:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: parser
+      # The replay library compiles Valve's protobuf files.
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - run: cargo test
+        working-directory: parser
       - run: cargo fmt --check
         working-directory: parser
       - run: cargo clippy -- -D warnings
-        working-directory: parser
-      - run: cargo test
         working-directory: parser

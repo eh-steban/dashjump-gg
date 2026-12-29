@@ -34,8 +34,16 @@ fn test_build_health_window_carries_forward_last_known_health() {
     let entity_index = 100_i32;
 
     // Simulate two damage events: health 500 at t=10, then 13 at t=20
-    tracker.health_samples.entry(entity_index).or_insert_with(Vec::new).push((10, 500));
-    tracker.health_samples.entry(entity_index).or_insert_with(Vec::new).push((20, 13));
+    tracker
+        .health_samples
+        .entry(entity_index)
+        .or_insert_with(Vec::new)
+        .push((10, 500));
+    tracker
+        .health_samples
+        .entry(entity_index)
+        .or_insert_with(Vec::new)
+        .push((20, 13));
 
     // Build window at second 25 (after both samples)
     tracker.build_health_window(25);
@@ -63,7 +71,11 @@ fn test_record_death_health_causes_zero_in_health_timeline() {
     insert_test_boss(&mut tracker, entity_index, 5500);
 
     // Pre-death health sample
-    tracker.health_samples.entry(entity_index).or_insert_with(Vec::new).push((20, 13));
+    tracker
+        .health_samples
+        .entry(entity_index)
+        .or_insert_with(Vec::new)
+        .push((20, 13));
 
     // Window before death (t=25)
     tracker.build_health_window(25);
@@ -120,7 +132,11 @@ fn test_health_window_entity_absent_before_first_sample() {
     let entity_index = 300_i32;
 
     // Sample at t=30; build window at t=10 (before any sample exists)
-    tracker.health_samples.entry(entity_index).or_insert_with(Vec::new).push((30, 1000));
+    tracker
+        .health_samples
+        .entry(entity_index)
+        .or_insert_with(Vec::new)
+        .push((30, 1000));
     tracker.build_health_window(10);
 
     let output = tracker.get_output();
@@ -142,9 +158,21 @@ fn test_death_of_one_boss_does_not_affect_sibling() {
     insert_test_boss(&mut tracker, guardian, 5500);
     insert_test_boss(&mut tracker, walker, 9000);
 
-    tracker.health_samples.entry(guardian).or_insert_with(Vec::new).push((10, 5000));
-    tracker.health_samples.entry(guardian).or_insert_with(Vec::new).push((20, 13));
-    tracker.health_samples.entry(walker).or_insert_with(Vec::new).push((10, 8000));
+    tracker
+        .health_samples
+        .entry(guardian)
+        .or_insert_with(Vec::new)
+        .push((10, 5000));
+    tracker
+        .health_samples
+        .entry(guardian)
+        .or_insert_with(Vec::new)
+        .push((20, 13));
+    tracker
+        .health_samples
+        .entry(walker)
+        .or_insert_with(Vec::new)
+        .push((10, 8000));
 
     // Guardian dies at t=25; walker is still alive
     tracker.record_death_health(guardian, 25);
@@ -211,16 +239,14 @@ fn test_update_max_health_reflects_walker_scaling() {
     // Sibling Walker dies -- this Walker scales to 9000.
     tracker.update_max_health(walker, 9000);
     assert_eq!(
-        tracker.bosses[&walker].max_health,
-        9000,
+        tracker.bosses[&walker].max_health, 9000,
         "max_health should update on Walker scaling"
     );
 
     // Last Walker standing -- scales to 12000.
     tracker.update_max_health(walker, 12000);
     assert_eq!(
-        tracker.bosses[&walker].max_health,
-        12000,
+        tracker.bosses[&walker].max_health, 12000,
         "max_health should update on subsequent scaling"
     );
 }
@@ -255,15 +281,13 @@ fn test_update_max_health_ignores_non_positive_value() {
 
     tracker.update_max_health(walker, 0);
     assert_eq!(
-        tracker.bosses[&walker].max_health,
-        9000,
+        tracker.bosses[&walker].max_health, 9000,
         "transient max_health=0 must not overwrite the stored value"
     );
 
     tracker.update_max_health(walker, -1);
     assert_eq!(
-        tracker.bosses[&walker].max_health,
-        9000,
+        tracker.bosses[&walker].max_health, 9000,
         "negative max_health must not overwrite the stored value"
     );
 }
@@ -355,8 +379,7 @@ fn test_record_current_health_captures_patron_phase_transition() {
         "window at t=1515 (post-transition): must reflect phase 2 reset to full"
     );
     assert_eq!(
-        tracker.bosses[&patron].max_health,
-        12000,
+        tracker.bosses[&patron].max_health, 12000,
         "max_health unchanged across the phase boundary"
     );
 }

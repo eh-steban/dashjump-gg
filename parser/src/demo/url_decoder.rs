@@ -1,6 +1,6 @@
-use axum::{http::StatusCode, Json};
-use base64::engine::general_purpose::URL_SAFE;
+use axum::{Json, http::StatusCode};
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE;
 use regex::Regex;
 use std::path::PathBuf;
 use tracing::error;
@@ -52,7 +52,10 @@ pub fn setup_replay_path(
         return Ok((filename, path));
     }
 
-    error!("[parse_demo] Could not extract filename from URL: {}", decoded_url);
+    error!(
+        "[parse_demo] Could not extract filename from URL: {}",
+        decoded_url
+    );
     Err((
         StatusCode::BAD_REQUEST,
         Json(serde_json::json!({

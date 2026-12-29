@@ -18,6 +18,12 @@ pub struct SinnerTracker {
     last_attacker: HashMap<i32, i32>,
 }
 
+impl Default for SinnerTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SinnerTracker {
     pub fn new() -> Self {
         Self {
@@ -87,10 +93,7 @@ impl SinnerTracker {
             .rev()
             .find(|s| s.entity_index == sinner_entity_index)
         {
-            *snapshot
-                .retaliation_damage
-                .entry(player_slot)
-                .or_insert(0) += damage;
+            *snapshot.retaliation_damage.entry(player_slot).or_insert(0) += damage;
             snapshot.damage_events.push(SinnerDamageEvent {
                 time_s,
                 player_slot,
@@ -154,8 +157,7 @@ impl SinnerTracker {
                 .find(|s| s.entity_index == entity_index)
             {
                 snapshot.death_time_s = Some(current_time_s);
-                snapshot.time_alive_s =
-                    Some(current_time_s.saturating_sub(snapshot.spawn_time_s));
+                snapshot.time_alive_s = Some(current_time_s.saturating_sub(snapshot.spawn_time_s));
             }
             return self.last_attacker.get(&entity_index).copied();
         }
@@ -165,12 +167,11 @@ impl SinnerTracker {
 
     /// Called after kill attribution is resolved. Sets `killer_player_slot` on the most recent dead snapshot for this entity index that does not yet have a killer assigned. Idempotent: a second call for the same death is a no-op because the guard `killer_player_slot.is_none()` excludes the already-assigned snapshot.
     pub fn record_sinner_death_killer(&mut self, entity_index: i32, killer_player_slot: u32) {
-        if let Some(snapshot) = self
-            .snapshots
-            .iter_mut()
-            .rev()
-            .find(|s| s.entity_index == entity_index && s.death_time_s.is_some() && s.killer_player_slot.is_none())
-        {
+        if let Some(snapshot) = self.snapshots.iter_mut().rev().find(|s| {
+            s.entity_index == entity_index
+                && s.death_time_s.is_some()
+                && s.killer_player_slot.is_none()
+        }) {
             snapshot.killer_player_slot = Some(killer_player_slot);
         }
     }

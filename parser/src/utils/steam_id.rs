@@ -1,6 +1,6 @@
 //! Steam ID conversion utilities
 
-use haste::entities::{ehandle_to_index, Entity, EntityContainer};
+use haste::entities::{Entity, EntityContainer, ehandle_to_index};
 
 use crate::entities::constants::{CONTROLLER_HANDLE_KEY, STEAM_ID_KEY};
 

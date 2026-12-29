@@ -1,8 +1,8 @@
-use axum::{http::StatusCode, Json};
+use axum::{Json, http::StatusCode};
 use bzip2::read::BzDecoder;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use tracing::{info, error};
+use tracing::{error, info};
 
 use crate::config::Config;
 
@@ -17,9 +17,9 @@ use crate::config::Config;
 /// * `Err((StatusCode, Json))` - Error details if decompression fails
 pub fn decompress_replay(
     replay_path: &PathBuf,
-    filename: &PathBuf,
+    filename: &Path,
 ) -> Result<PathBuf, (StatusCode, Json<serde_json::Value>)> {
-    let decompressed_filename = filename.file_stem().unwrap_or_else(|| filename.as_os_str());
+    let decompressed_filename = filename.file_stem().unwrap_or(filename.as_os_str());
     let config = Config::from_env();
     let decompressed_path = config.replays_dir.join(decompressed_filename);
 
@@ -42,7 +42,9 @@ pub fn decompress_replay(
             error!("[parse_demo] Failed to open compressed file: {}", e);
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": format!("Failed to open compressed file: {}", e)})),
+                Json(
+                    serde_json::json!({"error": format!("Failed to open compressed file: {}", e)}),
+                ),
             ));
         }
     };
@@ -54,7 +56,9 @@ pub fn decompress_replay(
             error!("[parse_demo] Failed to create decompressed file: {}", e);
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": format!("Failed to create decompressed file: {}", e)})),
+                Json(
+                    serde_json::json!({"error": format!("Failed to create decompressed file: {}", e)}),
+                ),
             ));
         }
     };

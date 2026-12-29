@@ -74,6 +74,12 @@ struct OpenWindow {
     health_samples: Vec<HealthSample>,
 }
 
+impl Default for MidBossTracker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MidBossTracker {
     pub fn new() -> Self {
         // Use fxhash on the entity class name so the output value is stable and
@@ -120,14 +126,7 @@ impl MidBossTracker {
     /// Closes any open fight window, anchoring window_end_s on last-damage time (not
     /// kill time -- BossKilled.gametime lags actual death by 7-18s on observed replays).
     /// Kill-event team fields are placeholders; finalize() populates them from rejuv grants.
-    pub fn handle_kill(
-        &mut self,
-        matchtime_s: f32,
-        x: f32,
-        y: f32,
-        z: f32,
-        bosses_remaining: i32,
-    ) {
+    pub fn handle_kill(&mut self, matchtime_s: f32, x: f32, y: f32, z: f32, bosses_remaining: i32) {
         info!(
             "[mid_boss_tracker] Kill event: spawn_cycle={} matchtime_s={:.1} bosses_remaining={}",
             self.current_spawn_cycle, matchtime_s, bosses_remaining
@@ -191,17 +190,15 @@ impl MidBossTracker {
     /// On UPDATE: refreshes the entity index (keeps it current if entity is recycled).
     pub fn observe_entity(&mut self, entity_index: i32, entity: &Entity, is_create: bool) {
         self.mid_boss_entity_index = Some(entity_index);
-        if is_create {
-            if let Some(max_hp) = entity.get_value::<i32>(&MAX_HEALTH_KEY) {
-                debug!(
-                    "[mid_boss_tracker] Mid-boss CREATE: entity_index={} max_health={}",
-                    entity_index, max_hp
-                );
-                // CREATE fires after the paired MidBossSpawned message, so the
-                // latest spawn_event is the one this entity belongs to.
-                if let Some(spawn) = self.spawn_events.last_mut() {
-                    spawn.max_health = max_hp;
-                }
+        if is_create && let Some(max_hp) = entity.get_value::<i32>(&MAX_HEALTH_KEY) {
+            debug!(
+                "[mid_boss_tracker] Mid-boss CREATE: entity_index={} max_health={}",
+                entity_index, max_hp
+            );
+            // CREATE fires after the paired MidBossSpawned message, so the
+            // latest spawn_event is the one this entity belongs to.
+            if let Some(spawn) = self.spawn_events.last_mut() {
+                spawn.max_health = max_hp;
             }
         }
     }
@@ -241,7 +238,10 @@ impl MidBossTracker {
                         gap, FIGHT_WINDOW_GAP_S, window.spawn_cycle, window.last_damage_time_s
                     );
                     // SAFETY: we are inside the Some(window) arm, so take() cannot return None.
-                    let closed = self.open_window.take().expect("invariant: Some arm guarantees take returns Some");
+                    let closed = self
+                        .open_window
+                        .take()
+                        .expect("invariant: Some arm guarantees take returns Some");
                     let health_at_end = closed.last_health;
                     let window_end_s = closed.last_damage_time_s;
                     self.fight_windows.push(FightWindow {

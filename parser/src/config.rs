@@ -1,5 +1,8 @@
+use once_cell::sync::Lazy;
 use std::env;
 use std::path::PathBuf;
+
+pub static CONFIG: Lazy<Config> = Lazy::new(Config::from_env);
 
 /// Application configuration loaded from environment variables
 #[derive(Clone, Debug)]

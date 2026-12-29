@@ -1,21 +1,7 @@
-Use the spec-writer agent for this command.
+Start an experiment with me. `private/product/experiments/001-foundation-sprint.md` shows the shape.
 
-Create a new experiment directory in private/product/experiments/.
+1. Ask me for: a short name; the option in `private/product/strategy/current-options.md` it tests, or that it is new; a target condition that can be measured; where we are now, in numbers; the first obstacle; the first step and what we expect of it; the kind (concierge, concept test, wizard of oz, build to learn); and what waiting costs.
+2. Write it as the next number, `private/product/experiments/<NNN>-<name>.md`, with `Status: active-experiment`.
+3. Add the option to `current-options.md` if it is new.
 
-1. Find the highest-numbered existing experiment directory
-2. Create the next number (e.g., if 003 exists, create 004)
-3. Ask me for:
-   - Experiment name (short, descriptive)
-   - Which option from private/product/strategy/current-options.md this tests (or "new option")
-   - Target condition (must be specific and measurable)
-   - Current condition (quantified baseline)
-   - First obstacle to address
-   - First experiment step (action + expected outcome)
-   - Experiment type (concierge | concept-test | wizard-of-oz | build-to-learn)
-   - Cost of Delay assessment (urgency + value)
-4. Scaffold kata.md with the full Product Kata template
-5. Create empty learnings.md
-6. Update private/product/strategy/current-options.md if this is a new option
-
-Remind me: "Steps should take no more than one week. What's the smallest
-thing we can do to learn whether this hypothesis is true?"
+A step takes a week at most. Ask me: what is the smallest thing that would tell us whether this is true?

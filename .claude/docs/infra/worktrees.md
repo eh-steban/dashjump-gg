@@ -19,11 +19,11 @@ Use a git worktree when running a parallel Claude Code agent on a separate branc
 # Creates ../dashjump-gg-<name>/ with isolated ports and a full stack
 scripts/wt create <short-name> [branch-name]
 
-# If branch-name is omitted, the short-name is used as the branch name
+# If branch-name is omitted, it is feat/<short-name>
 scripts/wt create souls feature/souls-tracking
 ```
 
-Run from the repo root. The worktree branches from `main`, so each agent starts from a clean base. The script allocates ports, writes `.env`, copies the docker-compose override, and starts the stack. Then open a new terminal in the new directory and run `claude`.
+`scripts/wt` works from any checkout. The worktree branches from `main`, so each agent starts from a clean base. The script allocates ports, writes `.env`, copies the docker-compose override, and starts the stack. Then open a new terminal in the new directory and run `claude`.
 
 ## Viewing All Worktrees
 
@@ -42,7 +42,7 @@ scripts/wt start <name>
 scripts/wt start <name> --full
 
 # Apply migrations on first start:
-docker compose --project-directory ../dashjump-gg-<name> exec dashjump-backend alembic upgrade head
+scripts/wt exec <name> dashjump-backend alembic upgrade head
 ```
 
 ## Replay Files in Worktrees
@@ -58,22 +58,17 @@ volumes:
 
 ## Running Tests
 
-After `scripts/wt start <name>`, the DB and backend are hot. Run tests directly -- no need for `docker exec`:
+After `scripts/wt start <name>`, run everything inside the worktree's own containers:
 
 ```bash
-# Backend tests -- run from the worktree directory
-cd ../dashjump-gg-<name>
-DATABASE_URL=postgresql+psycopg://deadlock:deadlockpass@localhost:<PORT_DB>/deadlock_db pytest backend/tests/
+scripts/wt exec <name> dashjump-backend pytest
+scripts/wt exec <name> dashjump-frontend npx vitest run --browser.headless
+scripts/wt exec <name> dashjump-parser cargo test      # needs `start --full`
 
-# Browser / curl testing
-curl http://localhost:<PORT_BACKEND>/health
-# Open browser: http://localhost:<PORT_FRONTEND>
-
-# Parser unit tests (no running container needed)
-cd ../dashjump-gg-<name>/parser && cargo test
+curl http://localhost:<PORT_BACKEND>/health            # ports: scripts/wt list
 ```
 
-PORT_DB and PORT_BACKEND values are in `scripts/wt list` or in the worktree's `.env`.
+A plain `docker compose exec` in a worktree picks the wrong Compose file or ports. `scripts/wt exec` passes the right ones.
 
 ## Stopping
 
@@ -91,7 +86,7 @@ The script assigns ports by lowest available slot (reuses freed slots):
 | 2    | 3020     | 8020    | 9020   | 5452 |
 | N    | 3000+N*10 | 8000+N*10 | 9000+N*10 | 5432+N*10 |
 
-The Rust cargo cache (`dashjump-gg-cargo-cache` volume) is shared across all worktrees -- no repeated recompilation.
+The `dashjump-gg-cargo-cache` volume is mounted in every parser, but cargo in the image writes to `/usr/local/cargo`, so the volume stays empty and each new parser container downloads and compiles everything again.
 
 ## private/ Submodule Branching
 
@@ -106,13 +101,16 @@ git -C <worktree>/private checkout -b <branch-name>
 When the feature PR merges to main, also merge the private branch:
 
 ```bash
+git -C <worktree>/private push -u origin <branch>       # its commits exist nowhere else until pushed
+git -C private fetch
 git -C private checkout main
-git -C private merge feature/<name>
+git -C private merge origin/<branch>
+git -C private push
 git add private
-git commit -m "chore: update private submodule after feature/<name>"
+git commit -m "chore: update private submodule after <branch>"
 ```
 
-`wt sync` rebases the private branch alongside the parent. `wt remove` deletes the private branch if it is already merged, or warns if it has unmerged commits.
+`wt sync` rebases the private branch alongside the parent. `wt remove` stops, and removes nothing, while either tree has uncommitted work `private/` has commits or stashes that were never pushed, or a check cannot run. It does not look at ignored files: move any `.env` edits or replays you want to keep.
 
 ## Merge Workflow
 

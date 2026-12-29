@@ -23,23 +23,40 @@ pub struct CheckDemoResponse {
 /// bz2 decompression step. Returns `available: false` on read errors so the
 /// backend can fall back to the Deadlock API.
 pub async fn check_demo(AxumPath(match_id): AxumPath<u64>) -> Json<CheckDemoResponse> {
-    info!("[check_demo] Checking for local demo file for match_id: {}", match_id);
+    info!(
+        "[check_demo] Checking for local demo file for match_id: {}",
+        match_id
+    );
 
     let config = Config::from_env();
     let match_id_str = match_id.to_string();
 
     if let Some(filename) = find_match_file(&config.replays_dir, &match_id_str, ".dem") {
         info!("[check_demo] Found decompressed demo: {}", filename);
-        return Json(CheckDemoResponse { available: true, filename: Some(filename) });
+        return Json(CheckDemoResponse {
+            available: true,
+            filename: Some(filename),
+        });
     }
 
-    if let Some(filename) = find_match_file(&config.compressed_replays_dir, &match_id_str, ".dem.bz2") {
+    if let Some(filename) =
+        find_match_file(&config.compressed_replays_dir, &match_id_str, ".dem.bz2")
+    {
         info!("[check_demo] Found compressed demo: {}", filename);
-        return Json(CheckDemoResponse { available: true, filename: Some(filename) });
+        return Json(CheckDemoResponse {
+            available: true,
+            filename: Some(filename),
+        });
     }
 
-    info!("[check_demo] Parser does not have local demo for match_id: {}", match_id);
-    Json(CheckDemoResponse { available: false, filename: None })
+    info!(
+        "[check_demo] Parser does not have local demo for match_id: {}",
+        match_id
+    );
+    Json(CheckDemoResponse {
+        available: false,
+        filename: None,
+    })
 }
 
 /// Return the first filename in `dir` whose name is `{match_id}{suffix}` or

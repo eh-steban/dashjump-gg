@@ -3,7 +3,7 @@
 # Usage: scripts/wt <command> [args]
 #
 # Commands:
-#   create <name> [branch] [--full]   create worktree + start stack; branch defaults to feature/<name>
+#   create <name> [branch] [--full]   create worktree + start stack; branch defaults to feat/<name>
 #   list                              show all worktrees with ports and Docker status
 #   start <name> [--full]             (re)start a stopped stack; --full includes parser
 #   stop <name>                       docker compose down (keeps postgres-data volume)
@@ -13,7 +13,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
+# The main checkout, also when this copy is the one inside a worktree.
+REPO_ROOT="$(dirname "$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir)")"
 PARENT_DIR="$(dirname "$REPO_ROOT")"
 REPO_NAME="$(basename "$REPO_ROOT")"   # dashjump-gg
 
@@ -52,8 +53,8 @@ validate_branch_name() {
     return 0
   fi
   echo "Warning: '$branch' does not follow conventional-branch format."
-  echo "  Expected: <type>/<description>  (e.g. feature/my-work, fix/issue-42)"
-  echo "  Types: feature/, fix/, hotfix/, release/, chore/"
+  echo "  Expected: <type>/<description>  (e.g. feat/my-work, fix/issue-42)"
+  echo "  Types: feat/, fix/, hotfix/, release/, chore/"
 }
 
 # Returns the lowest available slot number by scanning sibling .env files
@@ -85,7 +86,7 @@ cmd_create() {
       *)      branch="$arg" ;;
     esac
   done
-  branch="${branch:-feature/${name}}"
+  branch="${branch:-feat/${name}}"
   validate_branch_name "$branch"
 
   local dir="${PARENT_DIR}/${REPO_NAME}-${name}"
@@ -211,7 +212,7 @@ cmd_start() {
     -c "SELECT COUNT(*) FROM alembic_version;" 2>/dev/null | tr -d ' \n' || echo "0")
   if [[ "$rows" == "0" ]]; then
     echo "Fresh DB -- running migrations..."
-    dc "$dir" run --rm dashjump-backend alembic upgrade head
+    dc "$dir" run --rm --no-deps dashjump-backend alembic upgrade head
   fi
 
   if $full; then
@@ -220,6 +221,20 @@ cmd_start() {
     # --no-deps prevents backend's depends_on: dashjump-parser from dragging the parser in.
     dc "$dir" up -d --no-deps dashjump-backend dashjump-frontend
   fi
+}
+
+cmd_exec() {
+  local name="${1:-}"; shift || true
+  local dir="${PARENT_DIR}/${REPO_NAME}-${name}"
+  if [[ -n "$name" && ! -d "$dir" ]]; then
+    echo "No worktree at ${dir}" >&2
+    exit 1
+  fi
+  if [[ -z "$name" || $# -lt 2 ]]; then
+    echo "Usage: scripts/wt exec <name> <service> <command...>" >&2
+    exit 1
+  fi
+  dc "$dir" exec "$@"
 }
 
 cmd_stop() {
@@ -238,12 +253,60 @@ cmd_sync() {
     private_branch=$(git -C "${dir}/private" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
     if [[ -n "$private_branch" && "$private_branch" != "HEAD" && "$private_branch" != "main" ]]; then
       echo "Rebasing private/${private_branch} onto private/main..."
-      git -C "${dir}/private" rebase main
+      git -C "${dir}/private" fetch origin
+      git -C "${dir}/private" rebase origin/main
     fi
   fi
   echo "Applying migrations..."
   dc "$dir" exec -T dashjump-backend alembic upgrade head
   echo "Sync complete."
+}
+
+# Succeeds only when removing the worktree would lose nothing. Otherwise prints
+# what it found. A check that cannot run counts as unsaved work.
+find_unsaved() {
+  local dir="$1" private="$1/private" out git_dir tree
+
+  if [[ ! -e "${dir}/.git" ]]; then
+    echo "${dir} is not a git worktree, so it cannot be checked"
+    return 1
+  fi
+  git_dir=$(git -C "$dir" rev-parse --absolute-git-dir) || return 1
+
+  local trees=("$dir")
+  if [[ -e "${private}/.git" ]]; then
+    trees+=("$private")
+  elif [[ -d "${git_dir}/modules/private" ]] \
+    || { [[ -d "$private" ]] && [[ -n "$(ls -A "$private" || echo unreadable)" ]]; }; then
+    echo "${private} has lost its .git file, so it cannot be checked"
+    return 1
+  fi
+
+  for tree in "${trees[@]}"; do
+    out=$(git -C "$tree" status --porcelain) || return 1
+    if [[ -n "$out" ]]; then
+      echo "Uncommitted work in ${tree}"
+      return 1
+    fi
+  done
+
+  # Branches and stashes of the worktree itself live in the main repository and
+  # survive. Commits on no branch do not.
+  out=$(git -C "$dir" log --oneline -1 HEAD --not --branches --remotes --tags) || return 1
+  if [[ -n "$out" ]]; then
+    echo "Commits in ${dir} that are on no branch"
+    return 1
+  fi
+
+  # private/ keeps everything in the worktree's own git folder, so whatever was
+  # never pushed goes with it.
+  if [[ -e "${private}/.git" ]]; then
+    out=$(git -C "$private" log --oneline -1 --all HEAD --not --remotes) || return 1
+    if [[ -n "$out" ]]; then
+      echo "Commits or stashes in ${private} that were never pushed"
+      return 1
+    fi
+  fi
 }
 
 cmd_remove() {
@@ -259,6 +322,13 @@ cmd_remove() {
   branch=$(git -C "$REPO_ROOT" worktree list --porcelain \
     | grep -A3 "^worktree ${dir}$" \
     | grep "^branch " | sed 's|branch refs/heads/||') || branch=""
+
+  local reason
+  if ! reason=$(find_unsaved "$dir"); then
+    printf '%s\n' "${reason:-Could not check ${dir}}" >&2
+    echo "Nothing was removed. Save that work, or delete it yourself, then try again." >&2
+    exit 1
+  fi
 
   dc "$dir" down --volumes 2>/dev/null || true
 
@@ -292,6 +362,7 @@ case "$CMD" in
   create) cmd_create "$@" ;;
   list)   cmd_list ;;
   start)  cmd_start "$@" ;;
+  exec)   cmd_exec "$@" ;;
   stop)   cmd_stop "$@" ;;
   sync)   cmd_sync "$@" ;;
   remove) cmd_remove "$@" ;;
@@ -299,9 +370,10 @@ case "$CMD" in
     echo "Usage: scripts/wt <command> [args]"
     echo ""
     echo "Commands:"
-    echo "  create <name> [branch] [--full]  create worktree + start stack (branch defaults to feature/<name>)"
+    echo "  create <name> [branch] [--full]  create worktree + start stack (branch defaults to feat/<name>)"
     echo "  list                             show all worktrees with ports and status"
     echo "  start <name> [--full]            (re)start a stopped stack"
+    echo "  exec <name> <service> <cmd...>   run a command in a running container"
     echo "  stop <name>                      docker compose down (keeps DB volume)"
     echo "  sync <name>                      rebase onto main + run migrations"
     echo "  remove <name>                    tear down stack, remove worktree + branch"
