@@ -31,7 +31,7 @@ docker compose exec dashjump-parser cargo clippy -- -D warnings
 docker compose exec dashjump-parser cargo fmt --check
 ```
 
-`main` starts with 41 clippy findings, mostly unused items, and unformatted files (2026-12-29). They are to be cleared once the souls branch has merged. Until then compare against them: add none, and do not mix the clean-up into other work.
+Both are clean on `main` since 2026-12-29. A branch older than that needs `cargo fmt` run on it before it takes `main` in, or the merge conflicts on layout alone.
 
 The container has the crates; the host does not. Do not look for their source under `~/.cargo`.
 
